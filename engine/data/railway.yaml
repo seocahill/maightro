@@ -1,0 +1,109 @@
+# The Mayo railway as the engine sees it.
+#
+# Every number here is an input to argue about, not a fact the engine knows.
+# Where a value came from somewhere, the comment says where. Where it is a
+# guess, the comment says that too. Change a value here and every scenario
+# picks it up.
+
+stations:
+  ballina:
+    name: Ballina
+    gtfs_names: [Ballina]
+    tracks: 2            # terminus with sidings; assumed room for two trains
+    terminus: true
+    town: true
+  foxford:
+    name: Foxford
+    gtfs_names: [Foxford]
+    tracks: 1            # single platform, trains cannot cross today
+    dwell: 0             # 2023 timetable shows 0 min stops
+    town: true
+  manulla_bay:
+    # The Ballina railcar waits here for cross-platform connections. It is
+    # modelled as its own track off the main line, so the railcar can sit
+    # here while main line trains call. Check against the real layout.
+    name: Manulla Junction (branch side)
+    gtfs_names: []
+    tracks: 1
+    terminus: true
+    interchange: manulla
+  manulla:
+    name: Manulla Junction
+    gtfs_names: [Manulla Junction, Manulla]
+    tracks: 1            # one main line road: main line trains cannot cross here
+    dwell: 1
+    interchange: manulla
+  castlebar:
+    name: Castlebar
+    gtfs_names: [Castlebar]
+    tracks: 1            # 2 platforms, only 1 in use (Wikipedia), so no crossing today
+    dwell: 1
+    town: true
+  westport:
+    name: Westport
+    gtfs_names: [Westport]
+    tracks: 2            # assumed: room for one main line set and one railcar
+    terminus: true
+    town: true
+  claremorris:
+    name: Claremorris
+    gtfs_names: [Claremorris]
+    tracks: 2            # passing loop in use: the 2023 timetable crosses trains here
+    dwell: 1
+    town: true
+  ballyhaunis:
+    name: Ballyhaunis
+    gtfs_names: [Ballyhaunis]
+    tracks: 2            # edge of the model; trains to and from Dublin enter here
+    terminus: true       # treated as a block boundary
+    town: true
+
+# Single track sections between neighbouring stations. Running times are in
+# minutes in each direction, read off the Irish Rail timetable for Thursday
+# 23 Nov 2023 (data/gtfs/irish_rail_2023-11-23). They are typical times: the
+# test in tests/test_data.py checks each is no faster than the fastest train
+# that day and at most a minute slower.
+edges:
+  - {a: ballina, b: foxford, a_to_b: 11, b_to_a: 13}
+  - {a: foxford, b: manulla_bay, a_to_b: 16, b_to_a: 14}
+  - {a: manulla_bay, b: manulla, a_to_b: 0, b_to_a: 0}
+  - {a: manulla, b: castlebar, a_to_b: 6, b_to_a: 6}
+  - {a: castlebar, b: westport, a_to_b: 17, b_to_a: 13}
+  - {a: manulla, b: claremorris, a_to_b: 13, b_to_a: 13}
+  - {a: claremorris, b: ballyhaunis, a_to_b: 13, b_to_a: 14}
+
+# Loops a scenario can switch on. Switching one on gives that station two
+# tracks, so trains can cross there and short trips can turn back there.
+loops:
+  foxford:
+    status: proposed
+    note: Would split the Ballina branch into two sections.
+  castlebar:
+    status: disused
+    note: Second platform exists but is out of use.
+  manulla:
+    status: proposed
+    note: A second main line road at the junction.
+
+operations:
+  # Shortest turnaround the 2023 timetable shows for the Ballina railcar
+  # (5 minutes at Manulla). The Ruby version assumed 3.
+  turnaround: 5
+  # Shortest and longest change between trains at an interchange that still
+  # counts as a connection. 2023: railcar arrives 05:32, Dublin train leaves 05:35.
+  min_connection: 2
+  max_connection: 30
+  # Extra minutes a section stays blocked after a train clears it. The
+  # published timetable crosses trains in the same minute at Claremorris, so 0.
+  block_clearance: 0
+  # Driver shift length used to estimate how many shifts a vehicle needs.
+  # Placeholder: replace with the real agreed figure.
+  shift_hours: 8
+
+# Freight trains that must keep their paths. Each entry is a list of
+# [station, arrival, departure] in timetable order, for example:
+#   - id: ballina_waterford_timber
+#     stops: [[ballina, null, "10:00"], [manulla_bay, "10:27", "10:28"], [claremorris, "10:41", null]]
+# Left empty because the freight working timetable is not public. Until it is
+# filled in, every result assumes no freight on the line, and the report says so.
+freight_paths: []
