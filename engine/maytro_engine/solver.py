@@ -139,6 +139,17 @@ def build_arcs(net: Network, sc: Scenario, fixed: list[Train], horizon: int, ste
     return arcs
 
 
+def _serves(a: Arc, side: str, fa: int, fd: int, lo: int, hi: int) -> bool:
+    pn = [p for p, _, _ in a.places]
+    if "manulla" not in pn or "foxford" not in pn:
+        return False
+    k = pn.index("manulla")
+    _p, aa, ad = a.places[k]
+    if side == "feeder":
+        return pn.index("foxford") < k and aa is not None and fd - hi <= aa <= fd - lo
+    return pn.index("foxford") > k and ad is not None and fa + lo <= ad <= fa + hi
+
+
 def _add_hint(m, net, sc, arcs, x, wait, hint, t0, horizon):
     """Start from an earlier timetable (for example a coarser or loop-free solve).
 
@@ -200,6 +211,10 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
                 sink = 1 if (p == v.home and t == horizon) else 0
                 m.Add(sum(inflow) + src == sum(outflow) + sink)
 
+    for v in sc.vehicles:
+        if v.max_trips is not None:
+            m.Add(sum(x[i] for i, a in enumerate(arcs) if a.vehicle == v.id) <= v.max_trips)
+
     # --- station tracks ------------------------------------------------------
     at_station = defaultdict(lambda: defaultdict(list))
     for (vid, p, t), w in wait.items():
@@ -233,7 +248,7 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
 
     # --- Dublin connections --------------------------------------------------
     misses = []
-    if sc.keep_mainline_connections:
+    if sc.keep_mainline_connections or sc.connect_every_mainline:
         for f in fixed:
             if f.kind != "main":
                 continue
@@ -245,6 +260,14 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
             fa = fa if fa is not None else fd
             fd = fd if fd is not None else fa
             to_dublin = names[-1] == "ballyhaunis"
+            if sc.connect_every_mainline:
+                # every main line train: a Ballina train into it AND one out of it
+                for side in ("feeder", "onward"):
+                    lits = [x[i] for i, a in enumerate(arcs) if _serves(a, side, fa, fd, lo, hi)]
+                    miss = m.NewBoolVar(f"miss_{side}_{f.id}")
+                    m.Add(sum(lits) + miss >= 1)
+                    misses.append(miss)
+                continue
             lits = []
             for i, a in enumerate(arcs):
                 pn = [p for p, _, _ in a.places]

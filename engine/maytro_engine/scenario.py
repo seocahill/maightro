@@ -22,6 +22,7 @@ class Vehicle:
     id: str
     home: str
     turn_at: list[str]
+    max_trips: int | None = None
 
 
 @dataclass
@@ -35,6 +36,7 @@ class Scenario:
     score_hours: tuple[int, int]
     keep_mainline_connections: bool
     keep_published_branch: bool = False
+    connect_every_mainline: bool = False
     pair_weights: dict[str, float] = field(default_factory=dict)
     cost_per_train_minute: float = 0.001
 
@@ -61,6 +63,7 @@ def build(name: str, raw: dict, extra_loops: list[str] | None = None) -> Scenari
         score_hours=tuple(raw["score_hours"]),
         keep_mainline_connections=bool(raw.get("keep_mainline_connections", True)),
         keep_published_branch=bool(raw.get("keep_published_branch", False)),
+        connect_every_mainline=bool(raw.get("connect_every_mainline", False)),
         pair_weights=raw.get("pair_weights") or {},
         cost_per_train_minute=float(raw.get("cost_per_train_minute", 0.001)),
     )

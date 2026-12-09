@@ -29,6 +29,24 @@ scenarios:
     keep_published_branch: true
     vehicles: []
 
+  do_minimum:
+    description: >-
+      The 2023 timetable submission (old Option 1b). The same Ballina railcar
+      doing the same number of trips as today (16), only re-timed so every main
+      line train at Manulla has a Ballina train into it and out of it. Main line
+      trains keep their published times.
+    connect_every_mainline: true
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: 16}
+
+  do_minimum_extra_trips:
+    description: >-
+      As do_minimum, but the railcar may run extra trips if that is what it
+      takes to meet every main line train.
+    connect_every_mainline: true
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay]}
+
   connections:
     description: >-
       Old Option 1a. One Ballina railcar shuttling between Ballina and Manulla,
