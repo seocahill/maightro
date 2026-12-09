@@ -50,6 +50,7 @@ def main():
                    "that misses a connection)")
     p.add_argument("--dep", help="its published departure from there, HH:MM")
     p.add_argument("--max", type=int, default=40, help="largest shift to try, minutes either way")
+    p.add_argument("--rounds", type=int, default=3, help="most main line trains to move")
     p.add_argument("--gtfs")
     p.add_argument("--date")
     a = p.parse_args()
@@ -75,38 +76,60 @@ def main():
         return 0
 
     if a.origin:
-        candidates = [next(t for t in mains if t.first.station == a.origin and t.first.dep == hhmm_to_min(a.dep))]
+        only = next(t for t in mains if t.first.station == a.origin and t.first.dep == hhmm_to_min(a.dep))
     else:
-        by_id = {t.id: t for t in mains}
-        candidates = [by_id[c["train"]] for c in base_miss]
-    best = None
-    for target in candidates:
-        for shift in sorted(range(-a.max, a.max + 1), key=lambda s: (abs(s), s)):
-            if shift == 0:
-                continue
-            moved = _shifted(target, shift)
-            trial = [moved if t is target else t for t in fixed]
-            if find_conflicts(net, trial, sc.first_departure - 60, sc.last_departure + 120):
-                continue
-            r, e = _solve(net, sc, trial)
-            miss = len(_missing(e))
-            if r.trains and not e.conflicts and miss < len(base_miss):
-                if best is None or (miss, abs(shift)) < (best[0], abs(best[1])):
-                    best = (miss, shift, moved, r, e)
-                if miss == 0:
-                    break
-    if not best:
-        print(f"No single main line shift within {a.max} min improves on that.")
+        only = None
+    # Greedy: make the single smallest change that fixes the most, then repeat.
+    changes = []
+    current, miss_now = fixed, base_miss
+    for _round in range(a.rounds):
+        by_id = {t.id: t for t in current if t.kind == "main"}
+        candidates = [only] if only else [by_id[c["train"]] for c in miss_now]
+        # trains next to a miss can also be the ones in the way: try all main trains within 90 min
+        if not only:
+            times = [hhmm_to_min(c["at"]) for c in miss_now]
+            for t in by_id.values():
+                at = next((s.arr or s.dep for s in t.stops if s.station == "manulla"), None)
+                if at is not None and any(abs(at - x) <= 90 for x in times) and t not in candidates:
+                    candidates.append(t)
+        best = None
+        for target in candidates:
+            for shift in sorted(range(-a.max, a.max + 1), key=lambda s: (abs(s), s)):
+                if shift == 0:
+                    continue
+                moved = _shifted(target, shift)
+                trial = [moved if t is target else t for t in current]
+                if find_conflicts(net, trial, sc.first_departure - 60, sc.last_departure + 120):
+                    continue
+                r, e = _solve(net, sc, trial)
+                miss = len(_missing(e))
+                if r.trains and not e.conflicts and miss < len(miss_now):
+                    if best is None or (miss, abs(shift)) < (best[0], abs(best[1])):
+                        best = (miss, shift, target, moved, trial, r, e)
+                    if miss == 0 or (best and abs(shift) > abs(best[1]) and miss >= best[0]):
+                        break
+        if not best:
+            break
+        miss, shift, target, moved, trial, r, e = best
+        changes.append((target, shift, moved))
+        current, miss_now, res, ev = trial, _missing(e), r, e
+        if not miss_now:
+            break
+        if only:
+            break
+    if not changes:
+        print(f"No main line shift within {a.max} min improves on that.")
         return 1
-    miss, shift, moved, r, e = best
-    print(f"\nBest single change: move the train {moved.first.station} "
-          f"{min_to_hhmm(moved.first.dep - shift)} by {shift:+d} min -> "
-          f"{len(e.connections) - miss}/{len(e.connections)} connect both ways, railcar trips {len(r.trains)}")
-    print("moved train: " + ", ".join(f"{s.station} {min_to_hhmm(s.arr or s.dep)}" for s in moved.stops))
-    for c in _missing(e):
+    print(f"\nSmallest changes found ({len(changes)}), Mayo section only:")
+    for target, shift, moved in changes:
+        print(f"  move the {min_to_hhmm(target.first.dep)} from {target.first.station} by {shift:+d} min: "
+              + ", ".join(f"{s.station} {min_to_hhmm(s.arr or s.dep)}" for s in moved.stops))
+    print(f"Result: {len(ev.connections) - len(miss_now)}/{len(ev.connections)} main line trains connect both ways, "
+          f"railcar trips {len(res.trains)}")
+    for c in miss_now:
         print(f"  still missing: {c['at']} towards {c['towards']}")
     print("railcar:")
-    for t in sorted(r.trains, key=lambda t: t.first.dep):
+    for t in sorted(res.trains, key=lambda t: t.first.dep):
         print(f"  {t.first.station} {min_to_hhmm(t.first.dep)} -> {t.last.station} {min_to_hhmm(t.last.arr)}")
     return 0
 
