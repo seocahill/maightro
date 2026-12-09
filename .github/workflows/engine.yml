@@ -42,6 +42,23 @@ jobs:
         run: python -m maytro_engine fetch
       - name: Compare scenarios
         run: python -m maytro_engine compare --loop-variants --time-limit 90 --workers 4 --out results | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Do-minimum - smallest Mayo-only shift of the morning down train
+        run: |
+          python - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import datetime as dt, subprocess
+          from maytro_engine import gtfs
+          from maytro_engine.cli import default_gtfs, default_date
+          from maytro_engine.network import Network
+          src = default_gtfs(); day = default_date(src)
+          net = Network.load("data/railway.yaml")
+          trains, _ = gtfs.load_trains(src, net, day)
+          for t in trains:
+              if t.kind == "main" and t.first.station == "ballyhaunis" and 7 * 60 <= t.first.dep <= 10 * 60:
+                  dep = f"{t.first.dep // 60:02d}:{t.first.dep % 60:02d}"
+                  print(f"\n### Down train leaving Ballyhaunis {dep}\n```")
+                  print(subprocess.run(["python", "scripts/find_mainline_shift.py", "do_minimum", "--from", "ballyhaunis", "--dep", dep], capture_output=True, text=True).stdout)
+                  print("```")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
