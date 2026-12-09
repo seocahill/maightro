@@ -1,10 +1,12 @@
 """Re-planned scenarios must obey every rule and never do worse than today."""
 from maytro_engine.evaluate import evaluate
+from maytro_engine.scenario import resolve_trip_limits
 from maytro_engine.solver import solve
 
 
 def _run(setup, name, loops=None, **kw):
     sc, net, trains = setup(name, loops)
+    resolve_trip_limits(sc, trains)
     fixed = [t for t in trains if t.kind != "branch"]
     res = solve(net, sc, fixed, workers=8, **kw)
     assert res.status in ("OPTIMAL", "FEASIBLE")

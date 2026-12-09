@@ -11,7 +11,7 @@ from . import gtfs
 from .evaluate import evaluate
 from .network import Network
 from .report import markdown_table, scenario_markdown, summary_row, write_timetable_csv
-from .scenario import build, load_scenarios
+from .scenario import build, load_scenarios, resolve_trip_limits
 from .solver import solve
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +74,7 @@ def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
         all_trains, info = trains, None
     else:
         fixed = [t for t in trains if t.kind != "branch"]
+        resolve_trip_limits(sc, trains)
         res = _plan(net, sc, fixed, args, hint)
         all_trains = fixed + res.trains
         info = {"status": res.status, "objective": res.objective, "bound": res.bound}

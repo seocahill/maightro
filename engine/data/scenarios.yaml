@@ -32,12 +32,12 @@ scenarios:
   do_minimum:
     description: >-
       The 2023 timetable submission (old Option 1b). The same Ballina railcar
-      doing the same number of trips as today (16), only re-timed so every main
+      doing the same number of trips as today (16 in Nov 2023, 18 in Dec 2026), only re-timed so every main
       line train at Manulla has a Ballina train into it and out of it. Main line
       trains keep their published times.
     connect_every_mainline: true
     vehicles:
-      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: 16}
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: published}
 
   do_minimum_extra_trips:
     description: >-

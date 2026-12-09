@@ -20,7 +20,7 @@ from maytro_engine import gtfs  # noqa: E402
 from maytro_engine.cli import DATA, default_date, default_gtfs  # noqa: E402
 from maytro_engine.evaluate import evaluate, find_conflicts  # noqa: E402
 from maytro_engine.network import Network  # noqa: E402
-from maytro_engine.scenario import build, hhmm_to_min, load_scenarios, min_to_hhmm  # noqa: E402
+from maytro_engine.scenario import build, hhmm_to_min, load_scenarios, min_to_hhmm, resolve_trip_limits  # noqa: E402
 from maytro_engine.solver import solve  # noqa: E402
 
 
@@ -38,6 +38,7 @@ def main():
     source = a.gtfs or default_gtfs()
     day = dt.date.fromisoformat(a.date) if a.date else default_date(source)
     trains, _ = gtfs.load_trains(source, net, day)
+    resolve_trip_limits(sc, trains)
     fixed = [t for t in trains if t.kind != "branch"]
     target = next(t for t in fixed if t.first.station == a.origin and t.first.dep == hhmm_to_min(a.dep))
     for shift in sorted(range(-a.max, a.max + 1), key=lambda s: (abs(s), s)):

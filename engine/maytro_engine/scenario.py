@@ -22,7 +22,7 @@ class Vehicle:
     id: str
     home: str
     turn_at: list[str]
-    max_trips: int | None = None
+    max_trips: int | str | None = None  # a number, or "published" for today's count
 
 
 @dataclass
@@ -67,3 +67,11 @@ def build(name: str, raw: dict, extra_loops: list[str] | None = None) -> Scenari
         pair_weights=raw.get("pair_weights") or {},
         cost_per_train_minute=float(raw.get("cost_per_train_minute", 0.001)),
     )
+
+
+def resolve_trip_limits(sc: Scenario, trains) -> None:
+    """Turn max_trips: published into today's number of Ballina railcar trips."""
+    published = sum(1 for t in trains if t.kind == "branch")
+    for v in sc.vehicles:
+        if v.max_trips == "published":
+            v.max_trips = published
