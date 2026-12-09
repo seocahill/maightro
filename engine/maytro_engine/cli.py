@@ -34,7 +34,33 @@ def default_date(source: str) -> dt.date:
     return upcoming[0] if upcoming else thursdays[0]
 
 
-def run_one(name: str, raw: dict, args, loops: list[str]):
+def _plan(net, sc, fixed, args, hint=None):
+    """Solve, warm-started from a quick coarse solve and from any earlier answer.
+
+    A loop only adds options, so the loop-free answer is always a valid start
+    for a loop variant; if the solver runs out of time without beating its
+    start, the start is kept.
+    """
+    starts = [hint] if hint else []
+    if args.step == 1 and args.warm_start:
+        quick = solve(net, sc, fixed, time_limit=max(10.0, args.time_limit / 4), workers=args.workers, step=3,
+                      hint=hint)
+        if quick.trains:
+            starts.append(quick.trains)
+    best_start = None
+    for st in starts:
+        ev = evaluate(net, sc, fixed + st)
+        if not ev.conflicts and (best_start is None or ev.score > best_start[0]):
+            best_start = (ev.score, st)
+    res = solve(net, sc, fixed, time_limit=args.time_limit, workers=args.workers, step=args.step,
+                hint=best_start[1] if best_start else None)
+    if best_start and (not res.trains or evaluate(net, sc, fixed + res.trains).score < best_start[0]):
+        res.trains = best_start[1]
+        res.status = res.status + " (kept warm start)"
+    return res
+
+
+def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
     sc = build(name, raw, loops)
     net = Network.load(args.railway, sc.loops)
     source = args.gtfs or default_gtfs()
@@ -48,7 +74,7 @@ def run_one(name: str, raw: dict, args, loops: list[str]):
         all_trains, info = trains, None
     else:
         fixed = [t for t in trains if t.kind != "branch"]
-        res = solve(net, sc, fixed, time_limit=args.time_limit, workers=args.workers, step=args.step)
+        res = _plan(net, sc, fixed, args, hint)
         all_trains = fixed + res.trains
         info = {"status": res.status, "objective": res.objective, "bound": res.bound}
         meta["solve"] = {"status": res.status, "arcs": res.arcs_considered, "seconds": res.wall_seconds}
@@ -86,6 +112,8 @@ def main(argv=None):
         s.add_argument("--workers", type=int, default=8)
         s.add_argument("--step", type=int, default=1, help="minutes between possible departure times")
         s.add_argument("--out", default="results")
+        s.add_argument("--no-warm-start", dest="warm_start", action="store_false",
+                       help="skip the quick coarse solve used as a starting point")
 
     args = p.parse_args(argv)
     if args.cmd == "fetch":
@@ -108,9 +136,13 @@ def main(argv=None):
             all_loops = list(yaml.safe_load(fh).get("loops", {}))
         runs += [(n, sorted(set(loops + [l]))) for n in names if allsc[n].get("vehicles")
                  for l in all_loops if l not in loops]
+    base = {}
     for n, lp in runs:
         print(f"... {n} {'+'.join(lp)}", file=sys.stderr, flush=True)
-        sc, net, ev, trains, meta, info = run_one(n, allsc[n], args, lp)
+        hint = base.get(n) if lp != loops else None
+        sc, net, ev, trains, meta, info = run_one(n, allsc[n], args, lp, hint)
+        if lp == loops:
+            base[n] = [t for t in trains if t.kind == "planned"]
         rows.append(summary_row(sc, ev, info))
     table = markdown_table(rows)
     header = (f"Timetable data: {meta['gtfs']} for {meta['date']}. Score = town pairs x hours with a train "

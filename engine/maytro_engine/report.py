@@ -29,6 +29,8 @@ def summary_row(sc: Scenario, ev: Evaluation, solve_info: dict | None) -> dict:
         if solve_info.get("objective") is not None and solve_info.get("bound"):
             gap = f"{max(0.0, 1 - solve_info['objective'] / solve_info['bound']):.0%}"
         row["solver"] = f"{solve_info['status'].lower()}{' (gap ' + gap + ')' if gap and gap != '0%' else ''}"
+        if solve_info.get("status", "").startswith("OPTIMAL"):
+            row["solver"] = solve_info["status"].lower()
     else:
         row["solver"] = "not re-planned"
     return row

@@ -139,8 +139,32 @@ def build_arcs(net: Network, sc: Scenario, fixed: list[Train], horizon: int, ste
     return arcs
 
 
+def _add_hint(m, net, sc, arcs, x, wait, hint, t0, horizon):
+    """Start from an earlier timetable (for example a coarser or loop-free solve).
+
+    Hints every trip and where each railcar stands idle, so the solver starts
+    from a complete, valid timetable and only has to improve on it.
+    """
+    turn = net.ops["turnaround"]
+    wanted = {(t.vehicle, t.first.station, t.last.station, t.first.dep) for t in hint}
+    for i, a in enumerate(arcs):
+        m.AddHint(x[i], (a.vehicle, a.origin, a.dest, a.dep) in wanted)
+    for v in sc.vehicles:
+        legs = sorted((t for t in hint if t.vehicle == v.id), key=lambda t: t.first.dep)
+        idle = []  # (station, from, to)
+        pos, free = v.home, t0
+        for t in legs:
+            idle.append((pos, free, t.first.dep))
+            pos, free = t.last.station, t.last.arr + turn
+        idle.append((pos, free, horizon))
+        for (vid, p, tm), w in wait.items():
+            if vid == v.id:
+                m.AddHint(w, any(st == p and a <= tm < b for st, a, b in idle))
+
+
 def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60.0,
-          workers: int = 8, log: bool = False, step: int = 1) -> SolveResult:
+          workers: int = 8, log: bool = False, step: int = 1,
+          hint: list[Train] | None = None) -> SolveResult:
     """step: trips may leave every `step` minutes. 1 is exact; 2 or 3 solves the bigger scenarios much faster."""
     turn = net.ops["turnaround"]
     lo, hi = net.ops["min_connection"], net.ops["max_connection"]
@@ -334,7 +358,12 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
     obj += [-1000 * SCALE * mv for mv in misses]
     m.Maximize(sum(obj))
 
+    if hint:
+        _add_hint(m, net, sc, arcs, x, wait, hint, t0, horizon)
+
     solver = cp_model.CpSolver()
+    if hint:
+        solver.parameters.repair_hint = True
     solver.parameters.max_time_in_seconds = time_limit
     solver.parameters.num_workers = workers
     solver.parameters.log_search_progress = log

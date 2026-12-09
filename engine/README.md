@@ -85,7 +85,9 @@ That's the main check that the model of tracks and loops is right.
   can only pause at the stations where it turns back.
 - **Large runs may stop short of the best answer.** The two-railcar scenarios
   and the loop variants can hit the time limit before proving their answer is
-  the best. The report shows how far from proven it is ("gap"). Give
-  `--time-limit` more time, or use `--step 2` to speed it up.
+  the best. The report shows how far from proven it is ("gap"). Each solve is
+  warm-started from a quick coarse solve. A loop variant also starts from its
+  loop-free answer, so switching a loop on never scores lower than leaving it
+  off. Give it more `--time-limit` for better answers.
 - **No costs or demand.** It reports running minutes and rough driver shifts
   only. Costings, demand estimates and charts are the next stage.
