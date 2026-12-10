@@ -36,18 +36,41 @@ demand:
   # How journeys respond to more (or fewer) usable Dublin connections:
   # journeys scale with (connections after / before) ^ elasticity.
   service_elasticity: {low: 0.3, central: 0.5, high: 0.7}
-  # New market: commuting between Ballina and Castlebar, which today has no
-  # usable train at work times. Western Development Commission labour
-  # catchment reports: 587 Ballina catchment residents work in Castlebar (2016);
-  # 521 Castlebar catchment residents work in Ballina (2022).
-  commuters:
-    - {from: ballina, to: castlebar, workers: 587}
-    - {from: castlebar, to: ballina, workers: 521}
-  # Share of those commuters who would take the train if the times work.
-  # Public transport carries under 1% of Castlebar-area commuters today.
-  rail_share: {low: 0.02, central: 0.05, high: 0.10}
-  working_days_per_year: 250
-  # A train "works" for commuting if it arrives in this window ...
-  arrive_by: ["07:30", "09:15"]
-  # ... and there is a train home leaving in this window.
-  leave_after: ["16:45", "18:45"]
+  # Markets within Mayo. For each: how many people, what share would take a
+  # train that fits their day, the days a year, and the times that fit. A leg
+  # (there or back) counts when a train arrives / leaves in its window.
+  # one_way: true means a leg on its own is used (a pupil collected by car
+  # after school); false means both legs or neither (a commuter).
+  # Journeys counted = new legs served compared with today.
+  markets:
+    # Western Development Commission labour catchment reports: 587 Ballina
+    # catchment residents work in Castlebar (2016); 521 Castlebar catchment
+    # residents work in Ballina (2022). Public transport carries under 1% of
+    # Castlebar-area commuters today.
+    - {name: Ballina to Castlebar commuters, from: ballina, to: castlebar, people: 587,
+       share: {low: 0.02, central: 0.05, high: 0.10}, days: 250,
+       arrive: ["07:30", "09:15"], leave: ["16:45", "18:45"], one_way: false}
+    - {name: Castlebar to Ballina commuters, from: castlebar, to: ballina, people: 521,
+       share: {low: 0.02, central: 0.05, high: 0.10}, days: 250,
+       arrive: ["07:30", "09:15"], leave: ["16:45", "18:45"], one_way: false}
+    # No published figure for Foxford. Assumption: about 100 Foxford residents
+    # work in Castlebar (Foxford has about 1,300 people).
+    - {name: Foxford to Castlebar commuters, from: foxford, to: castlebar, people: 100,
+       share: {low: 0.03, central: 0.08, high: 0.15}, days: 250,
+       arrive: ["07:30", "09:15"], leave: ["16:45", "18:45"], one_way: false}
+    # Pupils. No published figure: assumptions from local reports that Foxford
+    # pupils use the train to Ballina schools today. People = pupils who would
+    # use a train that fits; share = 1. Secondary school year: 167 days.
+    - {name: Foxford to Ballina pupils, from: foxford, to: ballina, people: {low: 20, central: 40, high: 60},
+       share: {low: 1, central: 1, high: 1}, days: 167,
+       arrive: ["08:00", "09:10"], leave: ["15:00", "16:30"], one_way: true}
+    - {name: Foxford to Castlebar pupils and students, from: foxford, to: castlebar,
+       people: {low: 10, central: 20, high: 40},
+       share: {low: 1, central: 1, high: 1}, days: 167,
+       arrive: ["08:00", "09:10"], leave: ["15:00", "16:30"], one_way: true}
+  # Trips for other reasons (shopping, leisure, visiting, Westport and
+  # Claremorris) per commuting trip, added on top of the commuter markets.
+  # CSO National Travel Survey 2024: work is about a quarter of all journeys
+  # (33.1% of men's, 20.0% of women's), so other purposes are 2 to 3 times
+  # commuting. Low assumes rail picks up fewer of them.
+  other_trips_per_commute_trip: {low: 0.5, central: 1.5, high: 2.5}

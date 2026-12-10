@@ -40,12 +40,35 @@ def _railcar_km(net, cfg, trains):
     return sum(train_km(net, cfg, t) for t in trains if t.kind in ("branch", "planned"))
 
 
-def _commute_ok(ev: Evaluation, o: str, d: str, cfg: dict) -> bool:
-    a0, a1 = (hhmm_to_min(x) for x in cfg["arrive_by"])
-    l0, l1 = (hhmm_to_min(x) for x in cfg["leave_after"])
-    there = any(a0 <= j.arr <= a1 for j in ev.best_journeys(o, d))
-    home = any(l0 <= j.dep <= l1 for j in ev.best_journeys(d, o))
-    return there and home
+def _legs(ev: Evaluation, mk: dict) -> tuple[bool, bool]:
+    """Is there a train there in the morning window, and one back in the afternoon window?"""
+    a0, a1 = (hhmm_to_min(x) for x in mk["arrive"])
+    l0, l1 = (hhmm_to_min(x) for x in mk["leave"])
+    there = any(a0 <= j.arr <= a1 for j in ev.best_journeys(mk["from"], mk["to"]))
+    back = any(l0 <= j.dep <= l1 for j in ev.best_journeys(mk["to"], mk["from"]))
+    return there, back
+
+
+def _legs_used(ev: Evaluation, mk: dict) -> int:
+    there, back = _legs(ev, mk)
+    if mk.get("one_way"):
+        return int(there) + int(back)
+    return 2 if there and back else 0
+
+
+def _val(v, k):
+    return v[k] if isinstance(v, dict) else v
+
+
+def market_changes(today: Evaluation, ev: Evaluation, cfg: dict) -> list[dict]:
+    """Per market: legs a day that work today and in the scenario."""
+    out = []
+    for mk in cfg["demand"]["markets"]:
+        there0, back0 = _legs(today, mk)
+        there1, back1 = _legs(ev, mk)
+        out.append({"market": mk, "today": _legs_used(today, mk), "scenario": _legs_used(ev, mk),
+                    "today_legs": (there0, back0), "scenario_legs": (there1, back1)})
+    return out
 
 
 def appraise(net: Network, cfg: dict, today: Evaluation, today_trains: list[Train],
@@ -58,19 +81,31 @@ def appraise(net: Network, cfg: dict, today: Evaluation, today_trains: list[Trai
 
     before = max(today.dublin_connections_kept, 1)
     ratio = ev.dublin_connections_kept / before
-    commute_pairs = [p for p in dm["commuters"]
-                     if _commute_ok(ev, p["from"], p["to"], dm) and not _commute_ok(today, p["from"], p["to"], dm)]
-    trips = {}
+    changes = market_changes(today, ev, cfg)
+    trips, parts = {}, {}
     for k in RANGE:
         dublin = dm["branch_boardings_per_day"] * (ratio ** dm["service_elasticity"][k] - 1) \
             * c["operating_days_per_year"]
-        commute = sum(2 * p["workers"] * dm["rail_share"][k] for p in commute_pairs) * dm["working_days_per_year"]
-        trips[k] = dublin + commute
+        commute = school = 0.0
+        for ch in changes:
+            mk = ch["market"]
+            n = _val(mk["people"], k) * _val(mk["share"], k) * mk["days"] * (ch["scenario"] - ch["today"])
+            if mk.get("one_way"):
+                school += n
+            else:
+                commute += n
+        other = commute * dm["other_trips_per_commute_trip"][k]
+        parts[k] = {"dublin": round(dublin, -2), "commuting": round(commute, -2), "school": round(school, -2),
+                    "other": round(other, -2)}
+        trips[k] = dublin + commute + school + other
     return {
         "extra_train_km_per_day": round(extra_km_day, 1),
         "extra_vehicle_km_per_year": round(vkm_year),
         "cost_eur_per_year": {k: round(v, -3) for k, v in cost.items()},
-        "new_commuting_markets": [f"{p['from']} to {p['to']}" for p in commute_pairs],
+        "markets": [{"name": ch["market"]["name"], "today": ch["today_legs"], "scenario": ch["scenario_legs"]}
+                    for ch in changes],
+        "new_commuting_markets": [ch["market"]["name"] for ch in changes if ch["scenario"] > ch["today"]],
+        "journeys_by_purpose": parts,
         "extra_journeys_per_year": {k: round(v, -2) for k, v in trips.items()},
         # cheapest case: low cost over high demand; dearest: high cost over low demand
         "cost_per_extra_journey_eur": {
@@ -91,22 +126,34 @@ def markdown(rows: list[tuple[str, dict]], cfg: dict) -> str:
            "Compared with today's timetable. Costs are extra railcar running only: no new trains, "
            "track or staff are assumed. Inputs and sources: data/funder.yaml.", "",
            "| scenario | extra train-km a day | yearly cost | extra journeys a year | cost per extra journey | "
-           "new commuting markets |", "|---|---|---|---|---|---|"]
+           "markets newly served |", "|---|---|---|---|---|---|"]
     for name, a in rows:
         out.append(f"| {name} | {a['extra_train_km_per_day']} | {rng(a['cost_eur_per_year'], eur)} | "
                    f"{rng(a['extra_journeys_per_year'], lambda v: f'{v:,.0f}')} | "
                    f"{rng(a['cost_per_extra_journey_eur'], lambda v: eur(v) if v is None else f'€{v:,.2f}')} | "
                    f"{', '.join(a['new_commuting_markets']) or '-'} |")
+    yes = lambda b: "yes" if b else "no"  # noqa: E731
+    out += ["", "Which journeys work (a train there in the morning window / back in the afternoon window):", "",
+            "| scenario | market | today | scenario |", "|---|---|---|---|"]
+    for name, a in rows:
+        for m in a["markets"]:
+            out.append(f"| {name} | {m['name']} | {yes(m['today'][0])} / {yes(m['today'][1])} | "
+                       f"{yes(m['scenario'][0])} / {yes(m['scenario'][1])} |")
+    out += ["", "Central extra journeys a year by purpose:", "",
+            "| scenario | Dublin connections | commuting | school | other purposes |", "|---|---|---|---|---|"]
+    for name, a in rows:
+        p = a["journeys_by_purpose"]["central"]
+        out.append(f"| {name} | {p['dublin']:,.0f} | {p['commuting']:,.0f} | {p['school']:,.0f} | {p['other']:,.0f} |")
     out += ["", "How the figures are made:", "",
             f"- Cost: extra railcar km × {cfg['costs']['cars_per_train']} cars × "
             f"{cfg['costs']['operating_days_per_year']} days × cost per vehicle-km "
             f"(€{cfg['costs']['per_vehicle_km_eur']['low']} / €{cfg['costs']['per_vehicle_km_eur']['central']} / "
             f"€{cfg['costs']['per_vehicle_km_eur']['high']}; central from the NTA 2024 PSO bulletin).",
             "- Journeys: today's Ballina and Foxford boardings (NTA rail census 2023) scaled by the change in Dublin "
-            "connections, plus Ballina–Castlebar commuters (Western Development Commission) at a 2% / 5% / 10% rail "
-            "share, counted only where a scenario first makes the train work for a 9-to-5 day.",
-            "- Not counted: fares, leisure and school trips within Mayo, journeys to Westport or Claremorris, "
-            "and car or carbon savings. A full appraisal under the Transport Appraisal Framework would add these.",
+            "connections; plus each market in funder.yaml (commuters, pupils) for every leg a scenario newly "
+            "serves; plus other purposes (shopping, leisure, Westport) as a multiple of the new commuting trips.",
+            "- Not counted: fares, journeys made better but not newly possible, and car or carbon savings. "
+            "A full appraisal under the Transport Appraisal Framework would add these.",
             ""]
     return "\n".join(out)
 

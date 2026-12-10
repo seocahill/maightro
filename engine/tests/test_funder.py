@@ -21,3 +21,6 @@ def test_no_change_costs_nothing_and_adds_no_journeys(setup):
     assert a["cost_eur_per_year"]["central"] == 0
     assert a["extra_journeys_per_year"]["central"] == 0
     assert a["new_commuting_markets"] == []
+    # Foxford pupils can use the train to Ballina school today (arrive 09:07, home 15:05)
+    pupils = next(m for m in a["markets"] if m["name"] == "Foxford to Ballina pupils")
+    assert pupils["today"] == (True, True)
