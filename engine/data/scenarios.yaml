@@ -1,0 +1,101 @@
+# Scenarios are combinations of settings, not separate algorithms.
+#
+# Each scenario lists the extra vehicles the solver may schedule, where each
+# may turn back, and which loops are switched on. Main line trains always keep
+# their published times. Add a loop to any scenario from the command line:
+#   python -m maytro_engine solve through --loops foxford,castlebar
+
+defaults:
+  first_departure: "05:00"
+  last_departure: "23:59"
+  # Hours of the day the score counts: a town pair scores one point for every
+  # hour from 06:00 to 22:59 with at least one train (direct or with a
+  # connection) leaving in that hour.
+  score_hours: [6, 23]
+  # Keep the connections Irish Rail guarantees today: a Ballina train into every
+  # train to Dublin, and a Ballina train out of every train from Dublin.
+  # Set false to let the solver drop some if that serves Mayo better.
+  keep_mainline_connections: true
+  loops: []
+  # Every town pair counts equally unless weighted here, e.g. {ballina-castlebar: 2}
+  pair_weights: {}
+  # A tiny cost per minute a vehicle runs, so the solver doesn't run trains
+  # that add nothing to the score.
+  cost_per_train_minute: 0.001
+
+scenarios:
+  status_quo:
+    description: The published timetable, scored as it is. Nothing is re-planned.
+    keep_published_branch: true
+    vehicles: []
+
+  do_minimum:
+    description: >-
+      The 2023 timetable submission (old Option 1b). The same Ballina railcar
+      doing the same number of trips as today (16 in Nov 2023, 18 in Dec 2026), only re-timed so every main
+      line train at Manulla has a Ballina train into it and out of it. Main line
+      trains keep their published times.
+    connect_every_mainline: true
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: published}
+
+  do_minimum_extra_trips:
+    description: >-
+      As do_minimum, but the railcar may run extra trips if that is what it
+      takes to meet every main line train.
+    connect_every_mainline: true
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay]}
+
+  connections:
+    description: >-
+      Old Option 1a. One Ballina railcar shuttling between Ballina and Manulla,
+      re-timed to give the most useful service while keeping every main line connection.
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay]}
+
+  through:
+    description: >-
+      Old Option 2. The same single railcar, now also allowed to run through to
+      Westport, so Ballina to Castlebar and Westport needs no change.
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay, westport]}
+
+  claremorris:
+    description: >-
+      Old Option 3. Adds a second railcar based at Claremorris running to Westport.
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay, westport]}
+      - {id: claremorris_railcar, home: claremorris, turn_at: [claremorris, westport]}
+
+  ballyhaunis:
+    description: >-
+      Old Option 3b. As claremorris, with the second railcar extended to Ballyhaunis.
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay, westport]}
+      - {id: claremorris_railcar, home: claremorris, turn_at: [claremorris, westport, ballyhaunis]}
+
+  option_1a:
+    description: >-
+      The original Maytró Option 1a. The Ballina railcar, re-timed with a few
+      extra trips, meets every main line train at Manulla both ways with a short
+      wait, and the solver may move up to two main line trains within the Mayo
+      section to make that work. Assumes a 3-minute turnaround (a two-car railcar
+      with a cab at each end) and counts only changes of 2 to 10 minutes.
+    connect_every_mainline: true
+    operations: {turnaround: 3, max_connection: 10}
+    mainline_shift: {max_minutes: 40, max_trains: 2}
+    connection_wait_cost: 0.1
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: 22}
+
+  option_1a_5min_turns:
+    description: >-
+      Option 1a with the 5-minute turnaround Irish Rail timetables for the
+      railcar today, instead of 3 minutes.
+    connect_every_mainline: true
+    operations: {turnaround: 5, max_connection: 10}
+    mainline_shift: {max_minutes: 40, max_trains: 2}
+    connection_wait_cost: 0.1
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: 22}
