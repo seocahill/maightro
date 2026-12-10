@@ -53,12 +53,14 @@ def test_loop_lets_railcar_turn_at_castlebar(setup):
 def test_do_minimum_same_railcar_same_trips(setup):
     """The 2023 submission: re-time today's 16 Ballina trips to meet every main line train.
 
-    On the Nov 2023 timetable every main line train but one (08:31 to Westport)
-    gets a Ballina connection both ways without moving any main line train.
+    On the Nov 2023 timetable, keeping every Dublin connection Irish Rail guarantees,
+    8 of 10 main line trains get a Ballina connection both ways without moving any
+    main line train (today: 6). The 07:35 up and 08:31 down can't both be met.
     """
     res, ev = _run(setup, "do_minimum", time_limit=60)
     assert res.status == "OPTIMAL"
     assert ev.conflicts == []
     assert len(res.trains) <= 16
-    assert ev.both_way_connections == 9
+    assert ev.both_way_connections == 8
+    assert ev.dublin_connections_kept == 10
     assert ev.score > _status_quo_score(setup)

@@ -248,6 +248,7 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
 
     # --- Dublin connections --------------------------------------------------
     misses = []
+    dublin_misses = []
     if sc.keep_mainline_connections or sc.connect_every_mainline:
         for f in fixed:
             if f.kind != "main":
@@ -267,6 +268,10 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
                     miss = m.NewBoolVar(f"miss_{side}_{f.id}")
                     m.Add(sum(lits) + miss >= 1)
                     misses.append(miss)
+                    # the side Irish Rail guarantees today (into trains to Dublin, out of
+                    # trains from Dublin) must never be given up for a new one
+                    if sc.keep_mainline_connections and side == ("feeder" if to_dublin else "onward"):
+                        dublin_misses.append(miss)
                 continue
             lits = []
             for i, a in enumerate(arcs):
@@ -379,6 +384,7 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
     run_cost = round(SCALE * sc.cost_per_train_minute)
     obj += [-run_cost * (a.arr - a.dep) * x[i] for i, a in enumerate(arcs)]
     obj += [-1000 * SCALE * mv for mv in misses]
+    obj += [-100000 * SCALE * mv for mv in dublin_misses]
     m.Maximize(sum(obj))
 
     if hint:
