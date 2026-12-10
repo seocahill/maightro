@@ -65,16 +65,26 @@ def main():
     p.add_argument("--max", type=int, default=40, help="largest shift to try, minutes either way")
     p.add_argument("--only", help="comma separated station@HH:MM: only these main line trains may move, "
                    "e.g. ballyhaunis@08:05,ballyhaunis@10:07")
+    p.add_argument("--turnaround", type=int, help="override the railcar turnaround, minutes")
+    p.add_argument("--max-wait", type=int, help="override the longest change at Manulla that counts, minutes")
+    p.add_argument("--max-trips", type=int, help="cap on railcar trips a day")
     p.add_argument("--rounds", type=int, default=3, help="most main line trains to move")
     p.add_argument("--gtfs")
     p.add_argument("--date")
     a = p.parse_args()
     sc = build(a.scenario, load_scenarios(os.path.join(DATA, "scenarios.yaml"))[a.scenario])
     net = Network.load(os.path.join(DATA, "railway.yaml"), sc.loops)
+    if a.turnaround is not None:
+        net.ops["turnaround"] = a.turnaround
+    if a.max_wait is not None:
+        net.ops["max_connection"] = a.max_wait
     source = a.gtfs or default_gtfs()
     day = dt.date.fromisoformat(a.date) if a.date else default_date(source)
     trains, _ = gtfs.load_trains(source, net, day)
     resolve_trip_limits(sc, trains)
+    if a.max_trips is not None:
+        for v in sc.vehicles:
+            v.max_trips = a.max_trips
     trains_published = copy.deepcopy(trains)
     for t in trains_published:
         if t.kind == "branch":
