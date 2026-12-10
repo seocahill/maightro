@@ -97,6 +97,33 @@ def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
     return sc, net, ev, all_trains, meta, info
 
 
+def funder_report(args, allsc, loops):
+    """Costs, journeys and a chart for each scenario, against today's timetable."""
+    from . import funder
+    cfg = funder.load(args.funder_file)
+    names = args.scenarios or ["do_minimum", "option_1a", "option_1a_5min_turns", "through"]
+    _sc0, _n0, _e0, today_trains, meta, _ = run_one("status_quo", allsc["status_quo"], args, loops)
+    rows = []
+    for n in names:
+        print(f"... {n}", file=sys.stderr, flush=True)
+        sc, _net, _ev, trains, _meta, _info = run_one(n, allsc[n], args, loops)
+        # Score today and the scenario under the same, default rules (railway.yaml),
+        # so a scenario's own tighter connection window doesn't flatter it.
+        base = Network.load(args.railway, sc.loops)
+        today = evaluate(base, sc, today_trains)
+        ev = evaluate(base, sc, trains)
+        rows.append((sc.name, funder.appraise(base, cfg, today, today_trains, ev, trains)))
+        if args.out:
+            funder.hourly_chart_svg(os.path.join(args.out, f"{sc.name}_by_hour.svg"), today, ev, sc.name)
+    text = f"Timetable data: {meta['gtfs']} for {meta['date']}.\n\n" + funder.markdown(rows, cfg)
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        with open(os.path.join(args.out, "funder.md"), "w") as fh:
+            fh.write(text)
+    print(text)
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="maytro_engine", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -105,10 +132,13 @@ def main(argv=None):
     f.add_argument("--dest", default=os.path.join(DATA, "gtfs"))
     f.add_argument("--url", default=gtfs.IRISH_RAIL_GTFS_URL)
 
-    for cmd in ("solve", "compare"):
+    for cmd in ("solve", "compare", "funder"):
         s = sub.add_parser(cmd)
         if cmd == "solve":
             s.add_argument("scenario")
+        elif cmd == "funder":
+            s.add_argument("scenarios", nargs="*", help="default: do_minimum option_1a option_1a_5min_turns through")
+            s.add_argument("--funder-file", default=os.path.join(DATA, "funder.yaml"))
         else:
             s.add_argument("scenarios", nargs="*", help="default: all")
             s.add_argument("--loop-variants", action="store_true",
@@ -136,6 +166,9 @@ def main(argv=None):
         sc, net, ev, trains, meta, info = run_one(args.scenario, allsc[args.scenario], args, loops)
         print(scenario_markdown(net, sc, ev, trains, meta))
         return 1 if ev.conflicts else 0
+
+    if args.cmd == "funder":
+        return funder_report(args, allsc, loops)
 
     names = args.scenarios or list(allsc)
     rows = []

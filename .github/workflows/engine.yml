@@ -73,6 +73,8 @@ jobs:
           python scripts/journeys.py through | tee -a "$GITHUB_STEP_SUMMARY" || true
           python scripts/journeys.py through --loops manulla | tee -a "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Funder figures - costs, journeys, charts
+        run: python -m maytro_engine funder --time-limit 90 --workers 4 --out results | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Compare scenarios
         run: python -m maytro_engine compare --loop-variants --time-limit 90 --workers 4 --out results | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

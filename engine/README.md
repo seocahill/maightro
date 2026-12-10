@@ -112,3 +112,13 @@ solver. All four are now done:
 4. **Every result prints its assumptions:** turnaround, connection window,
    trip caps, connection rules, loops, freight, and which main line trains moved.
    Scenarios can override operations, e.g. `operations: {turnaround: 3}`.
+
+## Funder figures
+
+`python -m maytro_engine funder [scenarios]` prices each scenario against
+today's timetable: extra railcar km, a yearly running cost, extra journeys a
+year, cost per extra journey, and a chart of Ballina to Castlebar/Westport
+trains by hour. Every input, with its source and a low / central / high range,
+is in `data/funder.yaml`. These are screening figures, not a business case:
+fares, leisure trips, Westport and Claremorris journeys, and car and carbon
+savings are not counted yet.

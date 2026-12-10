@@ -1,0 +1,53 @@
+# Inputs for the funder outputs (costs, demand, charts). Screening figures:
+# every number here is a stated assumption with a source, and each comes as a
+# low / central / high range. Change them here, not in the code.
+
+costs:
+  # Operating cost per vehicle-km (one railcar carriage running one km).
+  # Central: NTA PSO Bus and Rail Statistics Bulletin 2024 gives Iarnrod Eireann
+  # PSO fare revenue EUR 214.8m + PSO subsidy EUR 215.3m (subsidy = cost - fares),
+  # so operating cost about EUR 430m over 19.2m vehicle-km = about EUR 22.40.
+  # That is a full average cost (staff, energy, maintenance, overheads) across
+  # all services, so it likely overstates the cost of extra trips by a railcar
+  # and crew that are already on duty. Low (an assumption, not sourced): fuel and
+  # wear only. High: allows for an extra crew shift.
+  per_vehicle_km_eur: {low: 6.0, central: 22.4, high: 30.0}
+  cars_per_train: 2            # the Ballina railcar is a two-car unit
+  operating_days_per_year: 360 # the Thursday timetable, applied to every day
+
+# Track distances, km. Ballina - Manulla Junction is 33.2 km (20 5/8 miles).
+# The split at Foxford and the main line sections are approximate (scaled from
+# running times) and only matter for through-running scenarios. Irish Rail's
+# mileposts would make them exact.
+edge_km:
+  ballina-foxford: 13.5
+  foxford-manulla_bay: 19.7
+  manulla_bay-manulla: 0.0
+  manulla-castlebar: 8.0
+  castlebar-westport: 18.0
+  manulla-claremorris: 17.0
+  claremorris-ballyhaunis: 17.0
+
+demand:
+  # Today's market: people using the Ballina railcar, almost all to and from
+  # Dublin trains. NTA National Rail Census 2023 (a November weekday):
+  # boardings Ballina 100, Foxford 12.
+  branch_boardings_per_day: 112
+  # How journeys respond to more (or fewer) usable Dublin connections:
+  # journeys scale with (connections after / before) ^ elasticity.
+  service_elasticity: {low: 0.3, central: 0.5, high: 0.7}
+  # New market: commuting between Ballina and Castlebar, which today has no
+  # usable train at work times. Western Development Commission labour
+  # catchment reports: 587 Ballina catchment residents work in Castlebar (2016);
+  # 521 Castlebar catchment residents work in Ballina (2022).
+  commuters:
+    - {from: ballina, to: castlebar, workers: 587}
+    - {from: castlebar, to: ballina, workers: 521}
+  # Share of those commuters who would take the train if the times work.
+  # Public transport carries under 1% of Castlebar-area commuters today.
+  rail_share: {low: 0.02, central: 0.05, high: 0.10}
+  working_days_per_year: 250
+  # A train "works" for commuting if it arrives in this window ...
+  arrive_by: ["07:30", "09:15"]
+  # ... and there is a train home leaving in this window.
+  leave_after: ["16:45", "18:45"]
