@@ -38,6 +38,26 @@ class Evaluation:
     def both_way_connections(self) -> int:
         return sum(1 for c in self.connections if c["feeder"] and c["onward"])
 
+    def best_journeys(self, o: str, d: str) -> list[Journey]:
+        """The journeys a passenger would actually take: for each departure the earliest
+        arrival, leaving out any that a later departure overtakes."""
+        by_dep = {}
+        for j in self.journeys.get((o, d), []):
+            if j.dep not in by_dep or j.arr < by_dep[j.dep].arr:
+                by_dep[j.dep] = j
+        out = []
+        for j in sorted(by_dep.values(), key=lambda j: j.dep, reverse=True):
+            if not out or j.arr < out[-1].arr:
+                out.append(j)
+        return out[::-1]
+
+    def journey_quality(self, o: str, d: str) -> dict:
+        """How many useful trains a day, and how long they take door to door (station to station)."""
+        js = self.best_journeys(o, d)
+        mins = sorted(j.arr - j.dep for j in js)
+        return {"trains": len(js), "fastest": mins[0] if mins else None, "slowest": mins[-1] if mins else None,
+                "median": mins[len(mins) // 2] if mins else None}
+
 
 def _places(net: Network, train: Train):
     """(place, arr, dep) for each stop, with branch side and main line at Manulla merged."""

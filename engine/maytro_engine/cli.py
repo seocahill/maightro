@@ -11,7 +11,7 @@ from . import gtfs
 from .evaluate import evaluate
 from .network import Network
 from .report import markdown_table, scenario_markdown, summary_row, write_timetable_csv
-from .scenario import build, load_scenarios, resolve_trip_limits
+from .scenario import apply_operations, build, load_scenarios, resolve_trip_limits
 from .solver import solve
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,6 +41,10 @@ def _plan(net, sc, fixed, args, hint=None):
     for a loop variant; if the solver runs out of time without beating its
     start, the start is kept.
     """
+    if sc.mainline_shift:
+        # the solver does its own coarse-then-exact passes when main line trains may move
+        return solve(net, sc, fixed, time_limit=args.time_limit, workers=args.workers, step=args.step, hint=hint)
+    hint = [t for t in hint if t.kind == "planned"] if hint else None
     starts = [hint] if hint else []
     if args.step == 1 and args.warm_start:
         quick = solve(net, sc, fixed, time_limit=max(10.0, args.time_limit / 4), workers=args.workers, step=3,
@@ -56,6 +60,7 @@ def _plan(net, sc, fixed, args, hint=None):
                 hint=best_start[1] if best_start else None)
     if best_start and (not res.trains or evaluate(net, sc, fixed + res.trains).score < best_start[0]):
         res.trains = best_start[1]
+        res.fixed = fixed
         res.status = res.status + " (kept warm start)"
     return res
 
@@ -63,6 +68,7 @@ def _plan(net, sc, fixed, args, hint=None):
 def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
     sc = build(name, raw, loops)
     net = Network.load(args.railway, sc.loops)
+    apply_operations(net, sc)
     source = args.gtfs or default_gtfs()
     day = dt.date.fromisoformat(args.date) if args.date else default_date(source)
     trains, warnings = gtfs.load_trains(source, net, day)
@@ -76,9 +82,12 @@ def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
         fixed = [t for t in trains if t.kind != "branch"]
         resolve_trip_limits(sc, trains)
         res = _plan(net, sc, fixed, args, hint)
-        all_trains = fixed + res.trains
-        info = {"status": res.status, "objective": res.objective, "bound": res.bound}
+        all_trains = (res.fixed or fixed) + res.trains
+        info = {"status": res.status, "objective": res.objective, "bound": res.bound, "moved": res.moved,
+                "turnaround": net.ops["turnaround"],
+                "window": f"{net.ops['min_connection']}-{net.ops['max_connection']}"}
         meta["solve"] = {"status": res.status, "arcs": res.arcs_considered, "seconds": res.wall_seconds}
+        meta["moved"] = res.moved
     ev = evaluate(net, sc, all_trains)
     if args.out:
         os.makedirs(args.out, exist_ok=True)
@@ -143,11 +152,13 @@ def main(argv=None):
         hint = base.get(n) if lp != loops else None
         sc, net, ev, trains, meta, info = run_one(n, allsc[n], args, lp, hint)
         if lp == loops:
-            base[n] = [t for t in trains if t.kind == "planned"]
+            base[n] = [t for t in trains if t.kind in ("planned", "main")]
         rows.append(summary_row(sc, ev, info))
     table = markdown_table(rows)
     header = (f"Timetable data: {meta['gtfs']} for {meta['date']}. Score = town pairs x hours with a train "
-              f"(06:00-23:00). Hours columns show how many of those hours have a train.\n\n")
+              f"(06:00-23:00). Hours columns show how many of those hours have a train. "
+              f"turn/wait = railcar turnaround and the change times at Manulla that count, in minutes. "
+              f"Each scenario's full assumptions are in its own .md file.\n\n")
     if args.out:
         os.makedirs(args.out, exist_ok=True)
         with open(os.path.join(args.out, "comparison.md"), "w") as fh:

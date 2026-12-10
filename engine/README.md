@@ -96,14 +96,19 @@ That's the main check that the model of tracks and loops is right.
 
 These came out of cross-checking the engine against the original Option 1a.
 The engine first missed 1a because of how it was set up, not because of the
-solver.
+solver. All four are now done:
 
-1. **Let the solver move main line trains itself,** within a window such as
-   ±30 min. This replaces the greedy `scripts/find_mainline_shift.py` search,
-   which is a heuristic.
-2. **Score journey quality** (door-to-door time) rather than "hours with a
-   train". Today any change of up to 30 min counts as a usable connection.
-3. **Add Option 1a as a regression test.** The evaluator must accept the 1a
-   timetable, and the solver must find one at least as good.
-4. **Print every assumption on every result:** turnaround, trip cap,
-   connection window, and which main line trains moved.
+1. **The solver moves main line trains itself** (`mainline_shift` in
+   scenarios.yaml), within the Mayo section only. It solves on a 2-minute grid
+   first and then exactly. `scripts/find_mainline_shift.py` stays as a greedy
+   second opinion.
+2. **Journey quality is scored.** Every minute a passenger waits on a required
+   connection at Manulla costs points (`connection_wait_cost`), and results
+   list each Ballina–Westport journey with its time.
+3. **Option 1a is a regression test** (`tests/test_option_1a.py`). The checker
+   accepts the original app's 1a timetable (8 of 10 main line trains connect
+   both ways), and the solver, with 3-minute rather than 0-minute turns, finds
+   10 of 10 by itself.
+4. **Every result prints its assumptions:** turnaround, connection window,
+   trip caps, connection rules, loops, freight, and which main line trains moved.
+   Scenarios can override operations, e.g. `operations: {turnaround: 3}`.

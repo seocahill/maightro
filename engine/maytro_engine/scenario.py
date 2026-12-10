@@ -39,6 +39,16 @@ class Scenario:
     connect_every_mainline: bool = False
     pair_weights: dict[str, float] = field(default_factory=dict)
     cost_per_train_minute: float = 0.001
+    # Overrides for railway.yaml operations, e.g. {turnaround: 3, max_connection: 10}
+    operations: dict = field(default_factory=dict)
+    # Let the solver move main line trains within the Mayo section: largest move
+    # in minutes either way (0 = main line keeps its published times), and how
+    # many trains may move. Whether a move works east of Ballyhaunis is for Irish Rail.
+    mainline_shift: int = 0
+    max_moved: int = 0
+    # Points lost per minute a passenger waits at Manulla on a connection the
+    # scenario must provide (one point = one town pair served in one hour).
+    connection_wait_cost: float = 0.02
 
     def weight(self, o: str, d: str) -> float:
         return float(self.pair_weights.get(f"{o}-{d}", 1.0))
@@ -66,7 +76,19 @@ def build(name: str, raw: dict, extra_loops: list[str] | None = None) -> Scenari
         connect_every_mainline=bool(raw.get("connect_every_mainline", False)),
         pair_weights=raw.get("pair_weights") or {},
         cost_per_train_minute=float(raw.get("cost_per_train_minute", 0.001)),
+        operations=dict(raw.get("operations") or {}),
+        mainline_shift=int((raw.get("mainline_shift") or {}).get("max_minutes", 0)),
+        max_moved=int((raw.get("mainline_shift") or {}).get("max_trains", 0)),
+        connection_wait_cost=float(raw.get("connection_wait_cost", 0.02)),
     )
+
+
+def apply_operations(net, sc: Scenario) -> None:
+    """Scenario overrides win over railway.yaml (turnaround, connection window, ...)."""
+    unknown = set(sc.operations) - set(net.ops)
+    if unknown:
+        raise ValueError(f"{sc.name}: unknown operations {sorted(unknown)}; known: {sorted(net.ops)}")
+    net.ops.update(sc.operations)
 
 
 def resolve_trip_limits(sc: Scenario, trains) -> None:

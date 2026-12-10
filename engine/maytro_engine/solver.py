@@ -2,24 +2,30 @@
 
 The model, in plain terms:
 
-* Main line (and freight) trains keep their times. They are fixed.
+* Main line (and freight) trains keep their times, unless the scenario lets the
+  solver move main line trains (mainline_shift): then each main line train runs
+  at one of its possible times, within the Mayo section only.
 * Each scenario vehicle starts the day at its home station and must end it
   there. In between it runs trips between the stations it may turn back at.
   A trip may leave at any minute; the solver picks which trips run.
 * A block (single track between two places where trains can pass) holds one
   train at a time. A station holds no more trains than it has tracks.
 * After each trip a vehicle needs the turnaround time before it can leave again.
-* Optionally, every Dublin connection that exists today must be kept.
+* Optionally, every Dublin connection that exists today must be kept, or every
+  main line train must get a Ballina train into it and out of it.
 * The score: for each pair of towns and each hour of the day, one point if a
   train leaves in that hour (direct, or with a change of no more than
-  max_connection minutes). A tiny cost per running minute stops pointless trips.
+  max_connection minutes). Minus a cost for every minute passengers wait on a
+  required connection (journey quality), for every minute a main line train is
+  moved, and a tiny cost per running minute so pointless trips don't run.
 
 This is a time-expanded network flow model solved with Google OR-Tools CP-SAT.
 """
 from __future__ import annotations
 
+import copy
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
@@ -53,6 +59,17 @@ class SolveResult:
     arcs_considered: int
     wall_seconds: float
     missed_connections: int
+    fixed: list[Train] = field(default_factory=list)  # main line etc. as run (moved where the solver moved them)
+    moved: list[dict] = field(default_factory=list)  # {train, from, published, shift}
+
+
+def shifted(train: Train, shift: int) -> Train:
+    """The same train, every time in the Mayo section moved by `shift` minutes."""
+    moved = copy.deepcopy(train)
+    for s in moved.stops:
+        s.arr = None if s.arr is None else s.arr + shift
+        s.dep = None if s.dep is None else s.dep + shift
+    return moved
 
 
 def _area(net: Network, vehicle: Vehicle) -> set[str]:
@@ -139,15 +156,24 @@ def build_arcs(net: Network, sc: Scenario, fixed: list[Train], horizon: int, ste
     return arcs
 
 
-def _serves(a: Arc, side: str, fa: int, fd: int, lo: int, hi: int) -> bool:
+def _connection_wait(a: Arc, side: str, fa: int, fd: int, lo: int, hi: int) -> int | None:
+    """Minutes a passenger waits at Manulla if this trip is the connection, or None if it isn't one."""
     pn = [p for p, _, _ in a.places]
     if "manulla" not in pn or "foxford" not in pn:
-        return False
+        return None
     k = pn.index("manulla")
     _p, aa, ad = a.places[k]
     if side == "feeder":
-        return pn.index("foxford") < k and aa is not None and fd - hi <= aa <= fd - lo
-    return pn.index("foxford") > k and ad is not None and fa + lo <= ad <= fa + hi
+        if pn.index("foxford") < k and aa is not None and fd - hi <= aa <= fd - lo:
+            return fd - aa
+        return None
+    if pn.index("foxford") > k and ad is not None and fa + lo <= ad <= fa + hi:
+        return ad - fa
+    return None
+
+
+def _serves(a: Arc, side: str, fa: int, fd: int, lo: int, hi: int) -> bool:
+    return _connection_wait(a, side, fa, fd, lo, hi) is not None
 
 
 def _add_hint(m, net, sc, arcs, x, wait, hint, t0, horizon):
@@ -173,20 +199,81 @@ def _add_hint(m, net, sc, arcs, x, wait, hint, t0, horizon):
                 m.AddHint(w, any(st == p and a <= tm < b for st, a, b in idle))
 
 
+
+def _hint_versions(m, versions, hint):
+    """Main line trains in the hint say which time each movable train should start from."""
+    at = {(t.id): t.first.dep for t in hint if t.kind == "main"}
+    for tid, opts in versions.items():
+        if tid not in at:
+            continue
+        for _sh, z, g in opts:
+            if z is not None:
+                m.AddHint(z, g.first.dep == at[tid])
+
+
 def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60.0,
           workers: int = 8, log: bool = False, step: int = 1,
           hint: list[Train] | None = None) -> SolveResult:
-    """step: trips may leave every `step` minutes. 1 is exact; 2 or 3 solves the bigger scenarios much faster."""
+    """step: trips may leave every `step` minutes. 1 is exact; 2 or 3 solves the bigger scenarios much faster.
+
+    When main line trains may move, the exact model is slow to find good moves
+    from scratch, so it first solves on a 2-minute grid (seconds) and starts
+    the exact solve from that answer. Every 2-minute answer is also a 1-minute
+    answer, so the result is never worse than the coarse one.
+    """
+    if sc.mainline_shift > 0 and step == 1 and hint is None:
+        coarse = _solve_once(net, sc, fixed, max(30.0, time_limit / 2), workers, log, 2, None)
+        if coarse.trains:
+            fine = _solve_once(net, sc, fixed, time_limit, workers, log, 1,
+                               [t for t in coarse.fixed if t.kind == "main"] + coarse.trains)
+            if not fine.trains or (fine.objective or -1e18) < (coarse.objective or -1e18):
+                coarse.status += " (2-minute grid)"
+                return coarse
+            return fine
+    return _solve_once(net, sc, fixed, time_limit, workers, log, step, hint)
+
+
+def _solve_once(net, sc, fixed, time_limit, workers, log, step, hint) -> SolveResult:
     turn = net.ops["turnaround"]
     lo, hi = net.ops["min_connection"], net.ops["max_connection"]
     t0 = sc.first_departure
     horizon = sc.last_departure + 120
-    arcs = build_arcs(net, sc, fixed, horizon, step)
+    movable = [f for f in fixed if f.kind == "main"] if sc.mainline_shift > 0 else []
+    static = [f for f in fixed if not any(f is g for g in movable)]
+    arcs = build_arcs(net, sc, static, horizon, step)
     m = cp_model.CpModel()
     x = [m.NewBoolVar(f"a{i}") for i in range(len(arcs))]
 
+    # --- main line trains: published times, or one of several if they may move ---
+    sblocks = _fixed_blocks(net, static)
+    clear = net.ops.get("block_clearance", 0)
+    versions = {}  # train id -> [(shift, literal or None, train as run)]
+    for f in fixed:
+        if f.kind != "main":
+            continue
+        if not any(f is g for g in movable):
+            versions[f.id] = [(0, None, f)]
+            continue
+        opts = []
+        for sh in range(-sc.mainline_shift, sc.mainline_shift + 1):
+            g = shifted(f, sh)
+            if any(s < fe and fs < e + clear for blk, s, e in net.occupation(g.stops)
+                   for fs, fe in sblocks.get(blk, ())):
+                continue
+            opts.append((sh, m.NewBoolVar(f"v_{f.id}_{sh}"), g))
+        m.AddExactlyOne([z for _, z, _ in opts])
+        versions[f.id] = opts
+    moved_lits = []
+    for f in movable:
+        stay = [z for sh, z, _ in versions[f.id] if sh == 0]
+        mv = m.NewBoolVar(f"moved_{f.id}")
+        m.Add(mv + sum(stay) == 1)
+        moved_lits.append(mv)
+    if movable:
+        m.Add(sum(moved_lits) <= sc.max_moved)
+
     # --- vehicle flow --------------------------------------------------------
-    fpres = _fixed_presence(net, fixed)
+    fpres = _fixed_presence(net, static)
     wait = {}
     for v in sc.vehicles:
         pts = turn_points(net, v)
@@ -219,6 +306,13 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
     at_station = defaultdict(lambda: defaultdict(list))
     for (vid, p, t), w in wait.items():
         at_station[p][t].append(w)
+    for opts in versions.values():
+        for _sh, z, g in opts:
+            if z is None:
+                continue
+            for st, per_min in _fixed_presence(net, [g]).items():
+                for tm, n in per_min.items():
+                    at_station[st][tm] += [z] * n
     for i, a in enumerate(arcs):
         for tm in range(a.arr, a.avail):
             at_station[a.dest][tm].append(x[i])
@@ -233,60 +327,62 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
             if len(lits) > room:
                 m.Add(sum(lits) <= max(room, 0))
 
-    # --- blocks shared by more than one vehicle ------------------------------
-    if len(sc.vehicles) > 1:
-        clear = net.ops.get("block_clearance", 0)
-        per_block = defaultdict(list)
-        for i, a in enumerate(arcs):
-            for blk, s, e in a.occ:
-                if e + clear > s:
-                    per_block[blk].append(m.NewOptionalFixedSizeIntervalVar(s, e + clear - s, x[i], ""))
-        for blk, ivs in per_block.items():
-            vehicles_here = {arcs[i].vehicle for i in range(len(arcs)) if any(o[0] == blk for o in arcs[i].occ)}
-            if len(vehicles_here) > 1:
-                m.AddNoOverlap(ivs)
+    # --- blocks shared by more than one vehicle or movable train ---------------
+    users = defaultdict(list)  # block -> [(owner, start, end, literal)]
+    for i, a in enumerate(arcs):
+        for blk, s, e in a.occ:
+            users[blk].append((a.vehicle, s, e, x[i]))
+    for tid, opts in versions.items():
+        for _sh, z, g in opts:
+            if z is not None:
+                for blk, s, e in net.occupation(g.stops):
+                    users[blk].append((tid, s, e, z))
+    for blk, items in users.items():
+        if len({o for o, *_ in items}) > 1:
+            m.AddNoOverlap([m.NewOptionalFixedSizeIntervalVar(s, e + clear - s, lit, "")
+                            for _o, s, e, lit in items if e + clear > s])
 
-    # --- Dublin connections --------------------------------------------------
+    # --- connections at Manulla ---------------------------------------------
+    # For each main line train (at whichever time it runs) and each side that
+    # must be served, exactly one Ballina trip is "the" connection, or it is
+    # missed. The wait on that connection is costed, so tighter is better.
     misses = []
     dublin_misses = []
+    wait_terms = []
+    wait_cost = round(SCALE * sc.connection_wait_cost)
     if sc.keep_mainline_connections or sc.connect_every_mainline:
-        for f in fixed:
-            if f.kind != "main":
-                continue
-            seq = _places(net, f)
-            names = [p for p, _, _ in seq]
+        for tid, opts in versions.items():
+            seq0 = _places(net, opts[0][2])
+            names = [p for p, _, _ in seq0]
             if "manulla" not in names or "foxford" in names:
                 continue
-            _p, fa, fd = seq[names.index("manulla")]
-            fa = fa if fa is not None else fd
-            fd = fd if fd is not None else fa
             to_dublin = names[-1] == "ballyhaunis"
-            if sc.connect_every_mainline:
-                # every main line train: a Ballina train into it AND one out of it
-                for side in ("feeder", "onward"):
-                    lits = [x[i] for i, a in enumerate(arcs) if _serves(a, side, fa, fd, lo, hi)]
-                    miss = m.NewBoolVar(f"miss_{side}_{f.id}")
-                    m.Add(sum(lits) + miss >= 1)
-                    misses.append(miss)
-                    # the side Irish Rail guarantees today (into trains to Dublin, out of
-                    # trains from Dublin) must never be given up for a new one
-                    if sc.keep_mainline_connections and side == ("feeder" if to_dublin else "onward"):
-                        dublin_misses.append(miss)
-                continue
-            lits = []
-            for i, a in enumerate(arcs):
-                pn = [p for p, _, _ in a.places]
-                if "manulla" not in pn or "foxford" not in pn:
-                    continue
-                k = pn.index("manulla")
-                _pp, aa, ad = a.places[k]
-                if to_dublin and pn.index("foxford") < k and aa is not None and fd - hi <= aa <= fd - lo:
-                    lits.append(x[i])
-                if not to_dublin and pn.index("foxford") > k and ad is not None and fa + lo <= ad <= fa + hi:
-                    lits.append(x[i])
-            miss = m.NewBoolVar(f"miss_{f.id}")
-            m.Add(sum(lits) + miss >= 1)
-            misses.append(miss)
+            dublin_side = "feeder" if to_dublin else "onward"
+            sides = ("feeder", "onward") if sc.connect_every_mainline else (dublin_side,)
+            for side in sides:
+                picks = []
+                for _sh, z, g in opts:
+                    seq = _places(net, g)
+                    _p, fa, fd = seq[names.index("manulla")]
+                    fa = fa if fa is not None else fd
+                    fd = fd if fd is not None else fa
+                    for i, a in enumerate(arcs):
+                        w = _connection_wait(a, side, fa, fd, lo, hi)
+                        if w is None:
+                            continue
+                        u = m.NewBoolVar("")
+                        m.AddImplication(u, x[i])
+                        if z is not None:
+                            m.AddImplication(u, z)
+                        picks.append(u)
+                        wait_terms.append(-wait_cost * w * u)
+                miss = m.NewBoolVar(f"miss_{side}_{tid}")
+                m.Add(sum(picks) + miss == 1)
+                misses.append(miss)
+                # the side Irish Rail guarantees today (into trains to Dublin, out of
+                # trains from Dublin) must never be given up for a new one
+                if sc.connect_every_mainline and sc.keep_mainline_connections and side == dublin_side:
+                    dublin_misses.append(miss)
 
     # --- score -----------------------------------------------------------------
     h0, h1 = sc.score_hours
@@ -302,7 +398,9 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
             return
         sources[(o, d, h)].append(lit)
 
-    fixed_seqs = [_places(net, f) for f in fixed if f.kind != "freight"]
+    # Changes onto main line trains score only while those trains keep their times;
+    # when they may move, the required connections (above) carry the weight instead.
+    fixed_seqs = [_places(net, f) for f in static if f.kind != "freight"]
     deps_at = defaultdict(list)  # place -> [(dep, towns after)]
     arrs_at = defaultdict(list)  # place -> [(arr, [(town, dep)] before)]
     for seq in fixed_seqs:
@@ -383,12 +481,17 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
         obj.append(int(SCALE * sc.weight(o, d)) * c)
     run_cost = round(SCALE * sc.cost_per_train_minute)
     obj += [-run_cost * (a.arr - a.dep) * x[i] for i, a in enumerate(arcs)]
+    obj += wait_terms
     obj += [-1000 * SCALE * mv for mv in misses]
+    obj += [-SCALE * mv for mv in moved_lits]  # a moved train is a real ask of Irish Rail
+    obj += [-round(SCALE * 0.01) * abs(sh) * z for opts in versions.values() for sh, z, _ in opts
+            if z is not None and sh]
     obj += [-100000 * SCALE * mv for mv in dublin_misses]
     m.Maximize(sum(obj))
 
     if hint:
-        _add_hint(m, net, sc, arcs, x, wait, hint, t0, horizon)
+        _add_hint(m, net, sc, arcs, x, wait, [t for t in hint if t.kind != "main"], t0, horizon)
+        _hint_versions(m, versions, hint)
 
     solver = cp_model.CpSolver()
     if hint:
@@ -400,7 +503,18 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
     name = solver.StatusName(status)
     trains = []
     missed = 0
+    fixed_out, moved = list(fixed), []
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        run_as = {}
+        for tid, opts in versions.items():
+            for sh, z, g in opts:
+                if z is not None and solver.Value(z):
+                    run_as[tid] = g
+                    if sh:
+                        f = next(t for t in fixed if t.id == tid)
+                        moved.append({"train": tid, "from": f.first.station, "published": f.first.dep,
+                                      "shift": sh})
+        fixed_out = [run_as.get(f.id, f) if f.kind == "main" else f for f in fixed]
         chosen = sorted((a for i, a in enumerate(arcs) if solver.Value(x[i])), key=lambda a: (a.vehicle, a.dep))
         count = defaultdict(int)
         for a in chosen:
@@ -412,5 +526,5 @@ def solve(net: Network, sc: Scenario, fixed: list[Train], time_limit: float = 60
         status=name, trains=trains,
         objective=solver.ObjectiveValue() / SCALE if trains or status == cp_model.OPTIMAL else None,
         bound=solver.BestObjectiveBound() / SCALE, arcs_considered=len(arcs),
-        wall_seconds=solver.WallTime(), missed_connections=missed,
+        wall_seconds=solver.WallTime(), missed_connections=missed, fixed=fixed_out, moved=moved,
     )

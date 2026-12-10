@@ -1,5 +1,8 @@
 """Find the smallest shift of one main line train that lets a scenario meet every connection.
 
+A greedy cross-check. The solver itself can now move main line trains (see
+mainline_shift in scenarios.yaml); this script stays as an independent second opinion.
+
 Only the Mayo part of the train is moved and checked (single track blocks and
 station tracks between Ballyhaunis and Westport). Whether the path also works
 east of Ballyhaunis is left to Irish Rail.
@@ -21,7 +24,7 @@ from maytro_engine import gtfs  # noqa: E402
 from maytro_engine.cli import DATA, default_date, default_gtfs  # noqa: E402
 from maytro_engine.evaluate import evaluate, find_conflicts  # noqa: E402
 from maytro_engine.network import Network  # noqa: E402
-from maytro_engine.scenario import build, hhmm_to_min, load_scenarios, min_to_hhmm, resolve_trip_limits  # noqa: E402
+from maytro_engine.scenario import apply_operations, build, hhmm_to_min, load_scenarios, min_to_hhmm, resolve_trip_limits  # noqa: E402
 from maytro_engine.solver import solve  # noqa: E402
 
 
@@ -74,6 +77,8 @@ def main():
     a = p.parse_args()
     sc = build(a.scenario, load_scenarios(os.path.join(DATA, "scenarios.yaml"))[a.scenario])
     net = Network.load(os.path.join(DATA, "railway.yaml"), sc.loops)
+    apply_operations(net, sc)
+    sc.mainline_shift = 0  # this script does the moving itself
     if a.turnaround is not None:
         net.ops["turnaround"] = a.turnaround
     if a.max_wait is not None:

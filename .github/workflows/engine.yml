@@ -59,6 +59,13 @@ jobs:
             done
           done
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Option 1a - the solver moves main line trains itself
+        run: |
+          echo '### Option 1a (solver moves main line trains)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python scripts/journeys.py option_1a | tee -a "$GITHUB_STEP_SUMMARY" || true
+          python scripts/journeys.py option_1a_5min_turns | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Through running - journeys before and after
         run: |
           echo '### Through running' >> "$GITHUB_STEP_SUMMARY"
