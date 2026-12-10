@@ -31,6 +31,19 @@ def _solve(net, sc, fixed):
     return res, ev
 
 
+def _best(journeys):
+    """One journey per departure time, the earliest arrival; drop ones overtaken by a later departure."""
+    by_dep = {}
+    for j in journeys:
+        if j.dep not in by_dep or j.arr < by_dep[j.dep].arr:
+            by_dep[j.dep] = j
+    out = []
+    for j in sorted(by_dep.values(), key=lambda j: j.dep, reverse=True):
+        if not out or j.arr < out[-1].arr:
+            out.append(j)
+    return out[::-1]
+
+
 def _missing(ev):
     return [c for c in ev.connections if not (c["feeder"] and c["onward"])]
 
@@ -60,6 +73,10 @@ def main():
     day = dt.date.fromisoformat(a.date) if a.date else default_date(source)
     trains, _ = gtfs.load_trains(source, net, day)
     resolve_trip_limits(sc, trains)
+    trains_published = copy.deepcopy(trains)
+    for t in trains_published:
+        if t.kind == "branch":
+            t.vehicle = "published_railcar"
     fixed = [t for t in trains if t.kind != "branch"]
     mains = [t for t in fixed if t.kind == "main"]
 
@@ -131,6 +148,13 @@ def main():
     print("railcar:")
     for t in sorted(res.trains, key=lambda t: t.first.dep):
         print(f"  {t.first.station} {min_to_hhmm(t.first.dep)} -> {t.last.station} {min_to_hhmm(t.last.arr)}")
+    print("\nBefore (published) vs after, passenger journeys:")
+    pub = evaluate(net, sc, trains_published)
+    for o, d in [("ballina", "westport"), ("westport", "ballina"), ("ballina", "castlebar"), ("castlebar", "ballina")]:
+        for label, e in (("before", pub), ("after", ev)):
+            js = _best(e.journeys.get((o, d), []))
+            print(f"  {o}>{d} {label} ({len(js)}): " + ", ".join(
+                f"{min_to_hhmm(j.dep)}-{min_to_hhmm(j.arr)}{' via ' + j.via if j.via else ''}" for j in js))
     return 0
 
 
