@@ -91,3 +91,19 @@ That's the main check that the model of tracks and loops is right.
   off. Give it more `--time-limit` for better answers.
 - **No costs or demand.** It reports running minutes and rough driver shifts
   only. Costings, demand estimates and charts are the next stage.
+
+## Follow-up work (agreed December 2026)
+
+These came out of cross-checking the engine against the original Option 1a.
+The engine first missed 1a because of how it was set up, not because of the
+solver.
+
+1. **Let the solver move main line trains itself,** within a window such as
+   ±30 min. This replaces the greedy `scripts/find_mainline_shift.py` search,
+   which is a heuristic.
+2. **Score journey quality** (door-to-door time) rather than "hours with a
+   train". Today any change of up to 30 min counts as a usable connection.
+3. **Add Option 1a as a regression test.** The evaluator must accept the 1a
+   timetable, and the solver must find one at least as good.
+4. **Print every assumption on every result:** turnaround, trip cap,
+   connection window, and which main line trains moved.
