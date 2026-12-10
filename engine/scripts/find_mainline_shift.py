@@ -145,7 +145,7 @@ def main():
                 if r.trains and not e.conflicts and miss < len(miss_now):
                     if best is None or (miss, abs(shift)) < (best[0], abs(best[1])):
                         best = (miss, shift, target, moved, trial, r, e)
-                    if miss == 0 or (best and abs(shift) > abs(best[1]) and miss >= best[0]):
+                    if miss == 0:
                         break
         if not best:
             break
