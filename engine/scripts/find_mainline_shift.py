@@ -63,6 +63,8 @@ def main():
                    "that misses a connection)")
     p.add_argument("--dep", help="its published departure from there, HH:MM")
     p.add_argument("--max", type=int, default=40, help="largest shift to try, minutes either way")
+    p.add_argument("--only", help="comma separated station@HH:MM: only these main line trains may move, "
+                   "e.g. ballyhaunis@08:05,ballyhaunis@10:07")
     p.add_argument("--rounds", type=int, default=3, help="most main line trains to move")
     p.add_argument("--gtfs")
     p.add_argument("--date")
@@ -96,14 +98,24 @@ def main():
         only = next(t for t in mains if t.first.station == a.origin and t.first.dep == hhmm_to_min(a.dep))
     else:
         only = None
+    allowed = None
+    if a.only:
+        allowed = set()
+        for item in a.only.split(","):
+            st, hm = item.split("@")
+            allowed.add((st, hhmm_to_min(hm)))
     # Greedy: make the single smallest change that fixes the most, then repeat.
     changes = []
     current, miss_now = fixed, base_miss
     for _round in range(a.rounds):
         by_id = {t.id: t for t in current if t.kind == "main"}
-        candidates = [only] if only else [by_id[c["train"]] for c in miss_now]
+        if allowed is not None:
+            candidates = [t for t in by_id.values() if (t.first.station, t.first.dep) in allowed
+                          and not any(t is c[0] for c in changes)]
+        else:
+            candidates = [only] if only else [by_id[c["train"]] for c in miss_now]
         # trains next to a miss can also be the ones in the way: try all main trains within 90 min
-        if not only:
+        if not only and allowed is None:
             times = [hhmm_to_min(c["at"]) for c in miss_now]
             for t in by_id.values():
                 at = next((s.arr or s.dep for s in t.stops if s.station == "manulla"), None)

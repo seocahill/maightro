@@ -45,6 +45,8 @@ jobs:
           echo '### Do-minimum' >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           python scripts/find_mainline_shift.py do_minimum | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '--- moving only down (Dublin to Westport) trains ---' | tee -a "$GITHUB_STEP_SUMMARY"
+          python scripts/find_mainline_shift.py do_minimum --only ballyhaunis@08:05,ballyhaunis@10:07 | tee -a "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
       - name: Compare scenarios
         run: python -m maytro_engine compare --loop-variants --time-limit 90 --workers 4 --out results | tee -a "$GITHUB_STEP_SUMMARY"
