@@ -1,0 +1,76 @@
+# Inputs for the funder outputs (costs, demand, charts). Screening figures:
+# every number here is a stated assumption with a source, and each comes as a
+# low / central / high range. Change them here, not in the code.
+
+costs:
+  # Operating cost per vehicle-km (one railcar carriage running one km).
+  # Central: NTA PSO Bus and Rail Statistics Bulletin 2024 gives Iarnrod Eireann
+  # PSO fare revenue EUR 214.8m + PSO subsidy EUR 215.3m (subsidy = cost - fares),
+  # so operating cost about EUR 430m over 19.2m vehicle-km = about EUR 22.40.
+  # That is a full average cost (staff, energy, maintenance, overheads) across
+  # all services, so it likely overstates the cost of extra trips by a railcar
+  # and crew that are already on duty. Low (an assumption, not sourced): fuel and
+  # wear only. High: allows for an extra crew shift.
+  per_vehicle_km_eur: {low: 6.0, central: 22.4, high: 30.0}
+  cars_per_train: 2            # the Ballina railcar is a two-car unit
+  operating_days_per_year: 360 # the Thursday timetable, applied to every day
+
+# Track distances, km. Ballina - Manulla Junction is 33.2 km (20 5/8 miles).
+# The split at Foxford and the main line sections are approximate (scaled from
+# running times) and only matter for through-running scenarios. Irish Rail's
+# mileposts would make them exact.
+edge_km:
+  ballina-foxford: 13.5
+  foxford-manulla_bay: 19.7
+  manulla_bay-manulla: 0.0
+  manulla-castlebar: 8.0
+  castlebar-westport: 18.0
+  manulla-claremorris: 17.0
+  claremorris-ballyhaunis: 17.0
+
+demand:
+  # Today's market: people using the Ballina railcar, almost all to and from
+  # Dublin trains. NTA National Rail Census 2023 (a November weekday):
+  # boardings Ballina 100, Foxford 12.
+  branch_boardings_per_day: 112
+  # How journeys respond to more (or fewer) usable Dublin connections:
+  # journeys scale with (connections after / before) ^ elasticity.
+  service_elasticity: {low: 0.3, central: 0.5, high: 0.7}
+  # Markets within Mayo. For each: how many people, what share would take a
+  # train that fits their day, the days a year, and the times that fit. A leg
+  # (there or back) counts when a train arrives / leaves in its window.
+  # one_way: true means a leg on its own is used (a pupil collected by car
+  # after school); false means both legs or neither (a commuter).
+  # Journeys counted = new legs served compared with today.
+  markets:
+    # Western Development Commission labour catchment reports: 587 Ballina
+    # catchment residents work in Castlebar (2016); 521 Castlebar catchment
+    # residents work in Ballina (2022). Public transport carries under 1% of
+    # Castlebar-area commuters today.
+    - {name: Ballina to Castlebar commuters, from: ballina, to: castlebar, people: 587,
+       share: {low: 0.02, central: 0.05, high: 0.10}, days: 250,
+       arrive: ["07:30", "09:15"], leave: ["16:45", "18:45"], one_way: false}
+    - {name: Castlebar to Ballina commuters, from: castlebar, to: ballina, people: 521,
+       share: {low: 0.02, central: 0.05, high: 0.10}, days: 250,
+       arrive: ["07:30", "09:15"], leave: ["16:45", "18:45"], one_way: false}
+    # No published figure for Foxford. Assumption: about 100 Foxford residents
+    # work in Castlebar (Foxford has about 1,300 people).
+    - {name: Foxford to Castlebar commuters, from: foxford, to: castlebar, people: 100,
+       share: {low: 0.03, central: 0.08, high: 0.15}, days: 250,
+       arrive: ["07:30", "09:15"], leave: ["16:45", "18:45"], one_way: false}
+    # Pupils. No published figure: assumptions from local reports that Foxford
+    # pupils use the train to Ballina schools today. People = pupils who would
+    # use a train that fits; share = 1. Secondary school year: 167 days.
+    - {name: Foxford to Ballina pupils, from: foxford, to: ballina, people: {low: 20, central: 40, high: 60},
+       share: {low: 1, central: 1, high: 1}, days: 167,
+       arrive: ["08:00", "09:10"], leave: ["15:00", "16:30"], one_way: true}
+    - {name: Foxford to Castlebar pupils and students, from: foxford, to: castlebar,
+       people: {low: 10, central: 20, high: 40},
+       share: {low: 1, central: 1, high: 1}, days: 167,
+       arrive: ["08:00", "09:10"], leave: ["15:00", "16:30"], one_way: true}
+  # Trips for other reasons (shopping, leisure, visiting, Westport and
+  # Claremorris) per commuting trip, added on top of the commuter markets.
+  # CSO National Travel Survey 2024: work is about a quarter of all journeys
+  # (33.1% of men's, 20.0% of women's), so other purposes are 2 to 3 times
+  # commuting. Low assumes rail picks up fewer of them.
+  other_trips_per_commute_trip: {low: 0.5, central: 1.5, high: 2.5}

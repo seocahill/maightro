@@ -1,0 +1,84 @@
+name: Timetable engine
+
+on:
+  push:
+    paths: ["engine/**", ".github/workflows/engine.yml"]
+  pull_request:
+    paths: ["engine/**", ".github/workflows/engine.yml"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: engine
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Tests (against the recorded 2023 timetable)
+        run: python -m pytest -q tests
+
+  live-timetable:
+    # Run every scenario against today's published Irish Rail timetable and
+    # keep the results as a downloadable artifact.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Download current GTFS
+        run: python -m maytro_engine fetch
+      - name: Do-minimum - which connections miss, and the smallest Mayo-only main line shift that helps
+        run: |
+          echo '### Do-minimum' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python scripts/find_mainline_shift.py do_minimum | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '--- moving only down (Dublin to Westport) trains ---' | tee -a "$GITHUB_STEP_SUMMARY"
+          python scripts/find_mainline_shift.py do_minimum --only ballyhaunis@08:05,ballyhaunis@10:07 | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Option 1a check - tight connections (max 10 min wait) with 3 and 5 minute turnarounds
+        run: |
+          echo '### Option 1a check' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          for tt in 3 5; do
+            for cap in 22; do
+              echo "--- turnaround $tt min, up to $cap railcar trips ---" | tee -a "$GITHUB_STEP_SUMMARY"
+              python scripts/find_mainline_shift.py do_minimum_extra_trips --turnaround $tt --max-wait 10 --max-trips $cap --only ballyhaunis@08:05,ballyhaunis@10:07 | tee -a "$GITHUB_STEP_SUMMARY" || true
+            done
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Option 1a - the solver moves main line trains itself
+        run: |
+          echo '### Option 1a (solver moves main line trains)' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python scripts/journeys.py option_1a | tee -a "$GITHUB_STEP_SUMMARY" || true
+          python scripts/journeys.py option_1a_5min_turns | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Through running - journeys before and after
+        run: |
+          echo '### Through running' >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          python scripts/journeys.py through | tee -a "$GITHUB_STEP_SUMMARY" || true
+          python scripts/journeys.py through --loops manulla | tee -a "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Funder figures - costs, journeys, charts
+        run: python -m maytro_engine funder --time-limit 90 --workers 4 --out results | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare scenarios
+        run: python -m maytro_engine compare --loop-variants --time-limit 90 --workers 4 --out results | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maytro-results
+          path: engine/results

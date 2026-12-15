@@ -1,0 +1,27 @@
+route_id,service_id,trip_id,trip_headsign
+mayo,thu,1_325_0_80_23112023,Manulla Junction
+mayo,thu,1_305_0_80_23112023,Dublin Heuston
+mayo,thu,1_326_0_80_23112023,Ballina
+mayo,thu,1_327_0_80_23112023,Manulla Junction
+mayo,thu,1_308_0_80_23112023,Dublin Heuston
+mayo,thu,1_304_0_80_23112023,Westport
+mayo,thu,1_328_0_80_23112023,Ballina
+mayo,thu,1_327_1_80_23112023,Manulla Junction
+mayo,thu,1_310_0_80_23112023,Dublin Heuston
+mayo,thu,1_307_0_80_23112023,Westport
+mayo,thu,1_329_0_80_23112023,Ballina
+mayo,thu,1_330_0_80_23112023,Manulla Junction
+mayo,thu,1_312_0_80_23112023,Dublin Heuston
+mayo,thu,1_329_1_80_23112023,Ballina
+mayo,thu,1_332_0_80_23112023,Manulla Junction
+mayo,thu,1_309_0_80_23112023,Westport
+mayo,thu,1_331_0_80_23112023,Ballina
+mayo,thu,1_334_0_80_23112023,Manulla Junction
+mayo,thu,1_311_0_80_23112023,Westport
+mayo,thu,1_333_0_80_23112023,Ballina
+mayo,thu,1_334_1_80_23112023,Manulla Junction
+mayo,thu,1_314_0_80_23112023,Dublin Heuston
+mayo,thu,1_333_1_80_23112023,Ballina
+mayo,thu,1_336_0_80_23112023,Manulla Junction
+mayo,thu,1_313_0_80_23112023,Westport
+mayo,thu,1_335_0_80_23112023,Ballina
