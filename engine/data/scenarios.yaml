@@ -99,3 +99,23 @@ scenarios:
     connection_wait_cost: 0.1
     vehicles:
       - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay], max_trips: 22}
+
+  through_castlebar:
+    description: >-
+      Old Option 2 as the original Ruby model planned it. As through, and the
+      railcar may also run out to Castlebar, reverse in the platform and come
+      back (the "Castlebar adjustment"): instead of waiting at Manulla for a
+      train from Dublin, it gives Ballina and Foxford a Castlebar trip in the
+      gap. Assumes Castlebar's signals let a train reverse there.
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay, westport], reverse_at: [castlebar]}
+
+  through_all_connections:
+    description: >-
+      The proposal. Through running with the Castlebar turnback, and the railcar
+      must also meet every main line train at Manulla both ways, as Option 1a
+      does, but with no main line train moved. Run it with --loops manulla for
+      the proposed loop.
+    connect_every_mainline: true
+    vehicles:
+      - {id: ballina_railcar, home: ballina, turn_at: [ballina, manulla_bay, westport], reverse_at: [castlebar]}

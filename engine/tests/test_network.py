@@ -20,4 +20,10 @@ def test_timed_path_ballina_to_westport():
     net = Network.load(DATA)
     stops = net.timed_path("ballina", "westport", 300)
     assert [s.station for s in stops] == ["ballina", "foxford", "manulla_bay", "manulla", "castlebar", "westport"]
-    assert stops[-1].arr - 300 == 52  # 11 + 16 + 1 dwell + 6 + 1 dwell + 17
+    assert stops[-1].arr - 300 == 55  # 11 + 16 + 1 dwell + 3 reversal at Manulla + 6 + 1 dwell + 17
+
+
+def test_ballina_to_claremorris_runs_straight_through_manulla():
+    net = Network.load(DATA)
+    stops = net.timed_path("ballina", "claremorris", 0)
+    assert stops[-1].arr == 41  # 11 + 16 + 1 dwell + 13, no reversal

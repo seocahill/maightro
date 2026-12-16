@@ -51,14 +51,19 @@ def _plan(net, sc, fixed, args, hint=None):
                       hint=hint)
         if quick.trains:
             starts.append(quick.trains)
+    def rank(ev):
+        # connections the scenario requires come first, then the score, as in the solver
+        both = ev.both_way_connections if sc.connect_every_mainline else 0
+        return (ev.dublin_connections_kept, both, ev.score)
+
     best_start = None
     for st in starts:
         ev = evaluate(net, sc, fixed + st)
-        if not ev.conflicts and (best_start is None or ev.score > best_start[0]):
-            best_start = (ev.score, st)
+        if not ev.conflicts and (best_start is None or rank(ev) > best_start[0]):
+            best_start = (rank(ev), st)
     res = solve(net, sc, fixed, time_limit=args.time_limit, workers=args.workers, step=args.step,
                 hint=best_start[1] if best_start else None)
-    if best_start and (not res.trains or evaluate(net, sc, fixed + res.trains).score < best_start[0]):
+    if best_start and (not res.trains or rank(evaluate(net, sc, fixed + res.trains)) < best_start[0]):
         res.trains = best_start[1]
         res.fixed = fixed
         res.status = res.status + " (kept warm start)"
@@ -68,6 +73,8 @@ def _plan(net, sc, fixed, args, hint=None):
 def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
     sc = build(name, raw, loops)
     net = Network.load(args.railway, sc.loops)
+    if getattr(args, "freight", None):
+        net.add_freight(args.freight)
     apply_operations(net, sc)
     source = args.gtfs or default_gtfs()
     day = dt.date.fromisoformat(args.date) if args.date else default_date(source)
@@ -110,6 +117,8 @@ def funder_report(args, allsc, loops):
         # Score today and the scenario under the same, default rules (railway.yaml),
         # so a scenario's own tighter connection window doesn't flatter it.
         base = Network.load(args.railway, sc.loops)
+        if args.freight:
+            base.add_freight(args.freight)
         today = evaluate(base, sc, today_trains)
         ev = evaluate(base, sc, trains)
         rows.append((sc.name, funder.appraise(base, cfg, today, today_trains, ev, trains)))
@@ -147,6 +156,7 @@ def main(argv=None):
         s.add_argument("--gtfs", help="GTFS zip or folder (default: newest in data/gtfs)")
         s.add_argument("--date", help="YYYY-MM-DD (default: next Thursday in the feed)")
         s.add_argument("--railway", default=os.path.join(DATA, "railway.yaml"))
+        s.add_argument("--freight", help="YAML file of freight_paths to keep, e.g. data/freight/thursday_2026.yaml")
         s.add_argument("--scenarios-file", default=os.path.join(DATA, "scenarios.yaml"))
         s.add_argument("--time-limit", type=float, default=120.0, help="seconds per scenario")
         s.add_argument("--workers", type=int, default=8)

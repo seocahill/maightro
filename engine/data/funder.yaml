@@ -28,6 +28,17 @@ edge_km:
   manulla-claremorris: 17.0
   claremorris-ballyhaunis: 17.0
 
+# Fare revenue per extra journey. Irish Rail's actual fare for each journey
+# should replace this. Central: the all-rail average for 2024, EUR 214.8m fare
+# revenue (including Free Travel payments) over 50.7m journeys = EUR 4.24
+# (NTA PSO Bus and Rail Statistics 2024). The InterCity average is higher,
+# EUR 142.8m over 14.0m = EUR 10.20, but most of those trips are far longer.
+# Low allows for more students, Free Travel and Young Adult fares (EUR 2.72 is
+# the average Free Travel payment per rail journey). High is an assumption for
+# a full adult single of about 40 km.
+fares:
+  per_journey_eur: {low: 3.0, central: 4.24, high: 7.0}
+
 demand:
   # Today's market: people using the Ballina railcar, almost all to and from
   # Dublin trains. NTA National Rail Census 2023 (a November weekday):
@@ -68,6 +79,32 @@ demand:
        people: {low: 10, central: 20, high: 40},
        share: {low: 1, central: 1, high: 1}, days: 167,
        arrive: ["08:00", "09:10"], leave: ["15:00", "16:30"], one_way: true}
+    # Students at ATU Mayo, Castlebar. No current published figure: the campus
+    # "had 1,200 students at one point" (Mayo News) and has grown since 2024
+    # (Connaught Telegraph, 25 Sept 2024). Assumption: 30 / 60 / 120 of them
+    # live along the Ballina line and would use a train that fits. Two
+    # 12-week semesters: 120 days.
+    - {name: Ballina to Castlebar students (ATU Mayo), from: ballina, to: castlebar, purpose: students,
+       people: {low: 30, central: 60, high: 120},
+       share: {low: 1, central: 1, high: 1}, days: 120,
+       arrive: ["08:30", "10:00"], leave: ["16:00", "18:30"], one_way: false}
+    # Mayo University Hospital, Castlebar: 61,758 outpatient appointments in
+    # 2024 (Mayo News, 2025). Assumption: 15% come from Ballina and Foxford, so
+    # about 37 a weekday; 2% / 5% / 10% would go by train if the times fit.
+    # Visitors and emergency attendances are left out.
+    - {name: Ballina to Castlebar hospital appointments, from: ballina, to: castlebar, purpose: hospital,
+       people: 37, share: {low: 0.02, central: 0.05, high: 0.10}, days: 250,
+       arrive: ["08:30", "14:00"], leave: ["11:00", "17:30"], one_way: false}
+  # Big events at MacHale Park, Castlebar (capacity about 28,000; 27,137 at
+  # Mayo v Galway in 2025, Wikipedia). Mostly at weekends, which the Thursday
+  # timetable doesn't show, so these are added as a flat figure for options
+  # that give Ballina a train to and from Castlebar, not tested against times.
+  # Assumptions: events a year, people from the Ballina line at each, and the
+  # share who'd take the train.
+  events:
+    - {name: Matches and concerts at MacHale Park, from: ballina, to: castlebar,
+       per_year: {low: 4, central: 6, high: 8}, people: {low: 1000, central: 1500, high: 2000},
+       share: {low: 0.10, central: 0.15, high: 0.20}}
   # Trips for other reasons (shopping, leisure, visiting, Westport and
   # Claremorris) per commuting trip, added on top of the commuter markets.
   # CSO National Travel Survey 2024: work is about a quarter of all journeys

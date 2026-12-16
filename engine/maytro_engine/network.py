@@ -58,7 +58,19 @@ class Network:
             self.run[(b, a)] = e["b_to_a"]
             self.adj[a].append(b)
             self.adj[b].append(a)
+        # Moves that need the driver to change ends part-way, e.g. Ballina to
+        # Westport reversing at Manulla: (from, via, to) -> extra minutes at via.
+        self.reversals = {}
+        for r in cfg.get("reversals") or []:
+            a, via, b, mins = r["from"], r["via"], r["to"], r["minutes"]
+            self.reversals[(a, via, b)] = mins
+            self.reversals[(b, via, a)] = mins
         self.blocks = self._build_blocks()
+
+    def add_freight(self, path: str) -> None:
+        """Keep the freight paths listed in another file as well."""
+        with open(path) as fh:
+            self.freight_paths = self.freight_paths + (yaml.safe_load(fh).get("freight_paths") or [])
 
     @classmethod
     def load(cls, path: str, loops: list[str] | None = None) -> "Network":
@@ -130,12 +142,12 @@ class Network:
         nodes = self.path(a, b)
         stops = [Stop(a, None, dep)]
         t = dep
-        for prev, node in zip(nodes, nodes[1:]):
+        for k, (prev, node) in enumerate(zip(nodes, nodes[1:])):
             t += self.run[(prev, node)]
             if node == b:
                 stops.append(Stop(node, t, None))
             else:
-                dwell = self.stations[node].dwell
+                dwell = self.stations[node].dwell + self.reversals.get((prev, node, nodes[k + 2]), 0)
                 stops.append(Stop(node, t, t + dwell))
                 t += dwell
         return stops

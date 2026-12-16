@@ -124,12 +124,16 @@ def mainline_connections(net: Network, trains: list[Train]) -> list[dict]:
         names = [p for p, _, _ in seq]
         if "manulla" not in names or "foxford" not in names:
             continue
-        k = names.index("manulla")
-        _p, a, d = seq[k]
-        if names.index("foxford") < k and a is not None:
-            branch_side.append(("from_ballina", a, t))
-        if names.index("foxford") > k and d is not None:
-            branch_side.append(("to_ballina", d, t))
+        # every call at Manulla counts: a trip that runs out to Castlebar and back
+        # calls there twice, once from Ballina and once towards it
+        for k, name in enumerate(names):
+            if name != "manulla":
+                continue
+            _p, a, d = seq[k]
+            if "foxford" in names[:k] and a is not None:
+                branch_side.append(("from_ballina", a, t))
+            if "foxford" in names[k + 1:] and d is not None:
+                branch_side.append(("to_ballina", d, t))
     out = []
     for m in trains:
         if m.kind != "main":
