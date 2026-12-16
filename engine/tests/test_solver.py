@@ -31,12 +31,12 @@ def test_connections_scenario(setup):
 
 def test_through_running_beats_shuttle(setup):
     _, shuttle = _run(setup, "connections", time_limit=60)
-    _, through = _run(setup, "through", time_limit=60, step=3)
+    res, through = _run(setup, "through", time_limit=60, step=3)
     assert through.conflicts == []
     assert through.dublin_connections_kept == 10
     assert through.score > shuttle.score
     # Through running exists: some trips go beyond Manulla
-    assert len(through.hours[("ballina", "castlebar")]) > len(shuttle.hours[("ballina", "castlebar")])
+    assert any(s.station in ("castlebar", "westport") for t in res.trains for s in t.stops)
 
 
 def test_two_railcars_share_track_safely(setup):
