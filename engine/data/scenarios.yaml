@@ -16,6 +16,9 @@ defaults:
   # train to Dublin, and a Ballina train out of every train from Dublin.
   # Set false to let the solver drop some if that serves Mayo better.
   keep_mainline_connections: true
+  # And keep every connection today's Ballina railcar makes at Manulla in the
+  # other direction too, for travel within Mayo. No option may take one away.
+  keep_todays_connections: true
   loops: []
   # Every town pair counts equally unless weighted here, e.g. {ballina-castlebar: 2}
   pair_weights: {}

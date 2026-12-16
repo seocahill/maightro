@@ -113,9 +113,22 @@ def hours_served(journeys, scenario: Scenario):
     return {k: {j.dep // 60 for j in v if h0 * 60 <= j.dep < h1 * 60} for k, v in journeys.items()}
 
 
-def mainline_connections(net: Network, trains: list[Train]) -> list[dict]:
+def todays_connections(net: Network, trains: list[Train]) -> dict[str, set[str]]:
+    """Which sides of each main line train today's timetable connects with Ballina:
+    "feeder" (a Ballina train into it) and "onward" (a Ballina train out of it),
+    with a wait of min_connection to dublin_max_connection minutes."""
+    lo = net.ops["min_connection"]
+    dhi = min(net.ops["max_connection"], net.ops.get("dublin_max_connection", net.ops["max_connection"]))
+    out = {}
+    for c in mainline_connections(net, trains, hi=dhi):
+        out[c["train"]] = {s for s in ("feeder", "onward") if c[s]}
+    return out
+
+
+def mainline_connections(net: Network, trains: list[Train], hi: int | None = None) -> list[dict]:
     """For each main line train at Manulla: is there a Ballina train to feed it and one to take people on?"""
-    lo, hi = net.ops["min_connection"], net.ops["max_connection"]
+    lo = net.ops["min_connection"]
+    hi = net.ops["max_connection"] if hi is None else hi
     branch_side = []
     for t in trains:
         if t.kind == "freight":

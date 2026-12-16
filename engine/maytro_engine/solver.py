@@ -383,11 +383,15 @@ def _solve_once(net, sc, fixed, time_limit, workers, log, step, hint) -> SolveRe
                 continue
             to_dublin = names[-1] == "ballyhaunis"
             dublin_side = "feeder" if to_dublin else "onward"
-            sides = ("feeder", "onward") if sc.connect_every_mainline else (dublin_side,)
+            today = sc.todays_connections.get(tid, set()) if sc.keep_todays_connections else set()
+            sides = ("feeder", "onward") if sc.connect_every_mainline else \
+                tuple(s for s in ("feeder", "onward") if s == dublin_side or s in today)
             for side in sides:
                 picks = []
-                # the Dublin side may never get a longer wait than Irish Rail gives today
-                hi_side = min(hi, net.ops.get("dublin_max_connection", hi)) if side == dublin_side else hi
+                # the Dublin side, and any connection people have today, may never get
+                # a longer wait than the Dublin limit
+                kept = side == dublin_side or side in today
+                hi_side = min(hi, net.ops.get("dublin_max_connection", hi)) if kept else hi
                 for _sh, z, g in opts:
                     seq = _places(net, g)
                     _p, fa, fd = seq[names.index("manulla")]
@@ -408,8 +412,9 @@ def _solve_once(net, sc, fixed, time_limit, workers, log, step, hint) -> SolveRe
                 misses.append(miss)
                 # the side Irish Rail guarantees today (into trains to Dublin, out of
                 # trains from Dublin) must never be given up for a new one
-                if sc.keep_mainline_connections and side == dublin_side:
-                    # the red line: a hard rule, not a cost
+                if (sc.keep_mainline_connections and side == dublin_side) or side in today:
+                    # the red line: a hard rule, not a cost. Every connection
+                    # today's timetable makes, in both directions, is kept.
                     m.Add(miss == 0)
 
     # --- score -----------------------------------------------------------------
