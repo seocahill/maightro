@@ -386,13 +386,15 @@ def _solve_once(net, sc, fixed, time_limit, workers, log, step, hint) -> SolveRe
             sides = ("feeder", "onward") if sc.connect_every_mainline else (dublin_side,)
             for side in sides:
                 picks = []
+                # the Dublin side may never get a longer wait than Irish Rail gives today
+                hi_side = min(hi, net.ops.get("dublin_max_connection", hi)) if side == dublin_side else hi
                 for _sh, z, g in opts:
                     seq = _places(net, g)
                     _p, fa, fd = seq[names.index("manulla")]
                     fa = fa if fa is not None else fd
                     fd = fd if fd is not None else fa
                     for i, a in enumerate(arcs):
-                        w = _connection_wait(a, side, fa, fd, lo, hi)
+                        w = _connection_wait(a, side, fa, fd, lo, hi_side)
                         if w is None:
                             continue
                         u = m.NewBoolVar("")
@@ -406,8 +408,9 @@ def _solve_once(net, sc, fixed, time_limit, workers, log, step, hint) -> SolveRe
                 misses.append(miss)
                 # the side Irish Rail guarantees today (into trains to Dublin, out of
                 # trains from Dublin) must never be given up for a new one
-                if sc.connect_every_mainline and sc.keep_mainline_connections and side == dublin_side:
-                    dublin_misses.append(miss)
+                if sc.keep_mainline_connections and side == dublin_side:
+                    # the red line: a hard rule, not a cost
+                    m.Add(miss == 0)
 
     # --- score -----------------------------------------------------------------
     h0, h1 = sc.score_hours

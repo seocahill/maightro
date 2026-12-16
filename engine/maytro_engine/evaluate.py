@@ -149,11 +149,14 @@ def mainline_connections(net: Network, trains: list[Train]) -> list[dict]:
         feeder = [t for kind, ta, t in branch_side if kind == "from_ballina" and d - hi <= ta <= d - lo]
         onward = [t for kind, td, t in branch_side if kind == "to_ballina" and a + lo <= td <= a + hi]
         to_dublin = names.index("manulla") < len(names) - 1 and names[-1] == "ballyhaunis"
+        dhi = min(hi, net.ops.get("dublin_max_connection", hi))
+        dublin_feeder = any(d - dhi <= ta <= d - lo for kind, ta, _t in branch_side if kind == "from_ballina")
+        dublin_onward = any(a + lo <= td <= a + dhi for kind, td, _t in branch_side if kind == "to_ballina")
         out.append({"train": m.id, "at": min_to_hhmm(a), "towards": m.last.station,
                     "feeder": bool(feeder), "onward": bool(onward),
                     # Irish Rail guarantees the Dublin side: Ballina people can catch
                     # every train to Dublin, and every train from Dublin has a Ballina train.
-                    "dublin_ok": bool(feeder) if to_dublin else bool(onward)})
+                    "dublin_ok": dublin_feeder if to_dublin else dublin_onward})
     return out
 
 
