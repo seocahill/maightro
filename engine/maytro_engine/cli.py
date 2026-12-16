@@ -8,7 +8,7 @@ import os
 import sys
 
 from . import gtfs
-from .evaluate import evaluate
+from .evaluate import evaluate, todays_connections
 from .network import Network
 from .report import markdown_table, scenario_markdown, summary_row, write_timetable_csv
 from .scenario import apply_operations, build, load_scenarios, resolve_trip_limits
@@ -87,6 +87,9 @@ def run_one(name: str, raw: dict, args, loops: list[str], hint=None):
         all_trains, info = trains, None
     else:
         fixed = [t for t in trains if t.kind != "branch"]
+        if sc.keep_todays_connections:
+            # today's connections, read off the published timetable before it is re-planned
+            sc.todays_connections = todays_connections(net, trains)
         resolve_trip_limits(sc, trains)
         res = _plan(net, sc, fixed, args, hint)
         all_trains = (res.fixed or fixed) + res.trains

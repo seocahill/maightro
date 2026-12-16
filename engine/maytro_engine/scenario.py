@@ -53,6 +53,13 @@ class Scenario:
     # Points lost per minute a passenger waits at Manulla on a connection the
     # scenario must provide (one point = one town pair served in one hour).
     connection_wait_cost: float = 0.02
+    # Keep every connection at Manulla that today's timetable makes, in both
+    # directions, with a wait no longer than the Dublin limit. No option may
+    # take away a connection people have now.
+    keep_todays_connections: bool = True
+    # Filled in from today's timetable when the scenario runs: main line train
+    # id -> the sides ("feeder", "onward") that today's Ballina railcar serves.
+    todays_connections: dict = field(default_factory=dict)
 
     def weight(self, o: str, d: str) -> float:
         return float(self.pair_weights.get(f"{o}-{d}", 1.0))
@@ -84,6 +91,7 @@ def build(name: str, raw: dict, extra_loops: list[str] | None = None) -> Scenari
         mainline_shift=int((raw.get("mainline_shift") or {}).get("max_minutes", 0)),
         max_moved=int((raw.get("mainline_shift") or {}).get("max_trains", 0)),
         connection_wait_cost=float(raw.get("connection_wait_cost", 0.02)),
+        keep_todays_connections=bool(raw.get("keep_todays_connections", True)),
     )
 
 
