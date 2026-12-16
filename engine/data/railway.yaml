@@ -100,6 +100,14 @@ operations:
   # Placeholder: replace with the real agreed figure.
   shift_hours: 8
 
+# Moves where the train must reverse part-way (the driver changes ends).
+# Ballina to Westport runs into Manulla from the Ballina side and leaves for
+# Westport the way it came in, so it reverses at the main line platform. Trains
+# from Ballina towards Claremorris and Dublin run straight through. 3 minutes is
+# an assumption for a two or three car railcar; Irish Rail to confirm.
+reversals:
+  - {from: manulla_bay, via: manulla, to: castlebar, minutes: 3}
+
 # Freight trains that must keep their paths. Each entry is a list of
 # [station, arrival, departure] in timetable order, for example:
 #   - id: ballina_waterford_timber

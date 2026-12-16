@@ -23,6 +23,10 @@ class Vehicle:
     home: str
     turn_at: list[str]
     max_trips: int | str | None = None  # a number, or "published" for today's count
+    # Stations part-way along where the vehicle may reverse in the platform and
+    # head back, without a loop: the old Ruby "Castlebar adjustment". The
+    # vehicle holds the whole single-track block while it reverses there.
+    reverse_at: list[str] = field(default_factory=list)
 
 
 @dataclass

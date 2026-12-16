@@ -1,0 +1,20 @@
+# Freight on the Ballina line on a Thursday, December 2026.
+#
+# Source: Irish Railway Record Society Journal, freight notes, June 2026 and
+# No. 221 (October 2026). They give the trains that run and their departure
+# times, not their times in Mayo:
+#   * XPO liner (Ballina - Waterford), 18 wagons: leaves Ballina 11:10 on
+#     Tuesdays and Thursdays.
+#   * Timber (Waterford - Ballina), 12 wagons: leaves Waterford 11:30 on
+#     Thursdays; arrives Ballina in the evening.
+# The times below are estimates. Departures are as published; the rest are set
+# 20% slower than a railcar and placed in the gaps the published passenger
+# timetable leaves, because a freight path that exists today must fit it.
+# Irish Rail's working timetable would replace them.
+freight_paths:
+  - id: xpo_ballina_waterford_1110
+    stops: [[ballina, null, "11:10"], [manulla_bay, "11:43", "11:45"], [claremorris, "12:01", "12:04"],
+            [ballyhaunis, "12:21", null]]
+  - id: timber_waterford_ballina_1130
+    stops: [[ballyhaunis, null, "19:20"], [claremorris, "19:37", "19:40"], [manulla_bay, "19:56", "19:58"],
+            [ballina, "20:31", null]]

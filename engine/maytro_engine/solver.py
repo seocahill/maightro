@@ -91,6 +91,31 @@ def turn_points(net: Network, vehicle: Vehicle) -> list[str]:
     return pts
 
 
+def _trip_templates(net: Network, v: Vehicle, pts: list[str], turn: int):
+    """(origin, destination, stops from time 0) for every trip the vehicle may run.
+
+    Plain trips run between two turn points. A trip may also go out to one of the
+    vehicle's reverse_at stations, reverse there in the turnaround time, and come
+    back to a turn point (out-and-back, so the single-track block stays its own).
+    """
+    for a in pts:
+        for b in pts:
+            if a != b:
+                yield a, b, net.timed_path(a, b, 0)
+    area = _area(net, v)
+    for c in v.reverse_at:
+        if c not in area:
+            raise ValueError(f"{v.id} cannot reverse at {c}: it is outside the vehicle's area")
+        for a in pts:
+            for b in pts:
+                if c in (a, b):
+                    continue
+                out = net.timed_path(a, c, 0)
+                back = net.timed_path(c, b, out[-1].arr + turn)
+                stops = out[:-1] + [Stop(c, out[-1].arr, back[0].dep)] + back[1:]
+                yield a, b, stops
+
+
 def _fixed_blocks(net: Network, fixed: list[Train]):
     clear = net.ops.get("block_clearance", 0)
     out = defaultdict(list)
@@ -126,50 +151,50 @@ def build_arcs(net: Network, sc: Scenario, fixed: list[Train], horizon: int, ste
     arcs = []
     for v in sc.vehicles:
         pts = turn_points(net, v)
-        for a in pts:
-            for b in pts:
-                if a == b:
+        for a, b, tmpl in _trip_templates(net, v, pts, turn):
+            dur = tmpl[-1].arr
+            occ_t = net.occupation(tmpl)
+            for dep in range(sc.first_departure, sc.last_departure + 1, step):
+                if dep + dur + turn > horizon:
+                    break
+                occ = [(blk, s + dep, e + dep) for blk, s, e in occ_t]
+                if any(s < fe and fs < e + clear for blk, s, e in occ for fs, fe in fblocks.get(blk, ())):
                     continue
-                tmpl = net.timed_path(a, b, 0)
-                dur = tmpl[-1].arr
-                occ_t = net.occupation(tmpl)
-                for dep in range(sc.first_departure, sc.last_departure + 1, step):
-                    if dep + dur + turn > horizon:
+                stops = [Stop(s.station, None if s.arr is None else s.arr + dep,
+                              None if s.dep is None else s.dep + dep) for s in tmpl]
+                # calling at a loop part-way: the loop needs a free track
+                blocked = False
+                for s in stops[1:-1]:
+                    st = net.stations[s.station]
+                    if st.boundary and any(fpres[s.station][m] >= st.tracks
+                                           for m in range(s.arr, max(s.dep, s.arr + 1))):
+                        blocked = True
                         break
-                    occ = [(blk, s + dep, e + dep) for blk, s, e in occ_t]
-                    if any(s < fe and fs < e + clear for blk, s, e in occ for fs, fe in fblocks.get(blk, ())):
-                        continue
-                    stops = [Stop(s.station, None if s.arr is None else s.arr + dep,
-                                  None if s.dep is None else s.dep + dep) for s in tmpl]
-                    # calling at a loop part-way: the loop needs a free track
-                    blocked = False
-                    for s in stops[1:-1]:
-                        st = net.stations[s.station]
-                        if st.boundary and any(fpres[s.station][m] >= st.tracks
-                                               for m in range(s.arr, max(s.dep, s.arr + 1))):
-                            blocked = True
-                            break
-                    if blocked:
-                        continue
-                    t = Train(id="", stops=stops, kind="planned", vehicle=v.id)
-                    arcs.append(Arc(v.id, a, b, dep, dep + dur, dep + dur + turn, stops, occ, _places(net, t)))
+                if blocked:
+                    continue
+                t = Train(id="", stops=stops, kind="planned", vehicle=v.id)
+                arcs.append(Arc(v.id, a, b, dep, dep + dur, dep + dur + turn, stops, occ, _places(net, t)))
     return arcs
 
 
 def _connection_wait(a: Arc, side: str, fa: int, fd: int, lo: int, hi: int) -> int | None:
     """Minutes a passenger waits at Manulla if this trip is the connection, or None if it isn't one."""
     pn = [p for p, _, _ in a.places]
-    if "manulla" not in pn or "foxford" not in pn:
-        return None
-    k = pn.index("manulla")
-    _p, aa, ad = a.places[k]
-    if side == "feeder":
-        if pn.index("foxford") < k and aa is not None and fd - hi <= aa <= fd - lo:
-            return fd - aa
-        return None
-    if pn.index("foxford") > k and ad is not None and fa + lo <= ad <= fa + hi:
-        return ad - fa
-    return None
+    best = None
+    # every call at Manulla counts: a trip out to Castlebar and back calls twice
+    for k, name in enumerate(pn):
+        if name != "manulla":
+            continue
+        _p, aa, ad = a.places[k]
+        w = None
+        if side == "feeder":
+            if "foxford" in pn[:k] and aa is not None and fd - hi <= aa <= fd - lo:
+                w = fd - aa
+        elif "foxford" in pn[k + 1:] and ad is not None and fa + lo <= ad <= fa + hi:
+            w = ad - fa
+        if w is not None and (best is None or w < best):
+            best = w
+    return best
 
 
 def _serves(a: Arc, side: str, fa: int, fd: int, lo: int, hi: int) -> bool:
