@@ -93,6 +93,10 @@ operations:
   # counts as a connection. 2023: railcar arrives 05:32, Dublin train leaves 05:35.
   min_connection: 2
   max_connection: 30
+  # The Dublin connections Irish Rail guarantees (into every train to Dublin,
+  # out of every train from Dublin) are the project's red line. Today they are
+  # all 2 to 8 minutes, so no option may make one longer than 10.
+  dublin_max_connection: 10
   # Extra minutes a section stays blocked after a train clears it. The
   # published timetable crosses trains in the same minute at Claremorris, so 0.
   block_clearance: 0
