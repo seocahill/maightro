@@ -56,6 +56,11 @@ def _legs_used(ev: Evaluation, mk: dict) -> int:
     return 2 if there and back else 0
 
 
+def _count(ev: Evaluation, e: dict) -> int:
+    """Trains a day there and back, the smaller of the two."""
+    return min(len(ev.best_journeys(e["from"], e["to"])), len(ev.best_journeys(e["to"], e["from"])))
+
+
 def _val(v, k):
     return v[k] if isinstance(v, dict) else v
 
@@ -86,18 +91,28 @@ def appraise(net: Network, cfg: dict, today: Evaluation, today_trains: list[Trai
     for k in RANGE:
         dublin = dm["branch_boardings_per_day"] * (ratio ** dm["service_elasticity"][k] - 1) \
             * c["operating_days_per_year"]
-        commute = school = 0.0
+        by = {"commuting": 0.0, "school": 0.0, "students": 0.0, "hospital": 0.0}
         for ch in changes:
             mk = ch["market"]
             n = _val(mk["people"], k) * _val(mk["share"], k) * mk["days"] * (ch["scenario"] - ch["today"])
-            if mk.get("one_way"):
-                school += n
-            else:
-                commute += n
-        other = commute * dm["other_trips_per_commute_trip"][k]
-        parts[k] = {"dublin": round(dublin, -2), "commuting": round(commute, -2), "school": round(school, -2),
-                    "other": round(other, -2)}
-        trips[k] = dublin + commute + school + other
+            purpose = mk.get("purpose") or ("school" if mk.get("one_way") else "commuting")
+            by[purpose] = by.get(purpose, 0.0) + n
+        other = by["commuting"] * dm["other_trips_per_commute_trip"][k]
+        # Events: the full figure is for a good service both ways; it scales with
+        # the share of the scenario's Ballina-Castlebar trains that are new.
+        events = 0.0
+        for e in dm.get("events") or []:
+            n0, n1 = _count(today, e), _count(ev, e)
+            if n1 > n0:
+                events += _val(e["per_year"], k) * _val(e["people"], k) * _val(e["share"], k) * 2 * (1 - n0 / n1)
+        parts[k] = {"dublin": round(dublin, -2), **{p: round(v, -2) for p, v in by.items()},
+                    "other": round(other, -2), "events": round(events, -2)}
+        trips[k] = dublin + sum(by.values()) + other + events
+    fare = (cfg.get("fares") or {}).get("per_journey_eur", {k: 0.0 for k in RANGE})
+    revenue = {k: trips[k] * fare[k] for k in RANGE}
+    # widest honest range: dearest case pairs high cost with low revenue
+    net = {"low": cost["low"] - revenue["high"], "central": cost["central"] - revenue["central"],
+           "high": cost["high"] - revenue["low"]}
     return {
         "extra_train_km_per_day": round(extra_km_day, 1),
         "extra_vehicle_km_per_year": round(vkm_year),
@@ -107,6 +122,9 @@ def appraise(net: Network, cfg: dict, today: Evaluation, today_trains: list[Trai
         "new_commuting_markets": [ch["market"]["name"] for ch in changes if ch["scenario"] > ch["today"]],
         "journeys_by_purpose": parts,
         "extra_journeys_per_year": {k: round(v, -2) for k, v in trips.items()},
+        "fare_revenue_eur_per_year": {k: round(v, -3) for k, v in revenue.items()},
+        "net_cost_eur_per_year": {k: round(v, -3) for k, v in net.items()},
+        "share_of_cost_covered": {k: (round(revenue[k] / cost[k], 2) if cost[k] > 0 else None) for k in RANGE},
         # cheapest case: low cost over high demand; dearest: high cost over low demand
         "cost_per_extra_journey_eur": {
             "low": _per(cost["low"], trips["high"]), "central": _per(cost["central"], trips["central"]),
@@ -125,11 +143,12 @@ def markdown(rows: list[tuple[str, dict]], cfg: dict) -> str:
     out = ["# Funder figures (screening, low / **central** / high)", "",
            "Compared with today's timetable. Costs are extra railcar running only: no new trains, "
            "track or staff are assumed. Inputs and sources: data/funder.yaml.", "",
-           "| scenario | extra train-km a day | yearly cost | extra journeys a year | cost per extra journey | "
-           "markets newly served |", "|---|---|---|---|---|---|"]
+           "| scenario | extra train-km a day | yearly cost | extra journeys a year | fare revenue a year | "
+           "net cost a year | cost per extra journey | markets newly served |", "|---|---|---|---|---|---|---|---|"]
     for name, a in rows:
         out.append(f"| {name} | {a['extra_train_km_per_day']} | {rng(a['cost_eur_per_year'], eur)} | "
                    f"{rng(a['extra_journeys_per_year'], lambda v: f'{v:,.0f}')} | "
+                   f"{rng(a['fare_revenue_eur_per_year'], eur)} | {rng(a['net_cost_eur_per_year'], eur)} | "
                    f"{rng(a['cost_per_extra_journey_eur'], lambda v: eur(v) if v is None else f'€{v:,.2f}')} | "
                    f"{', '.join(a['new_commuting_markets']) or '-'} |")
     yes = lambda b: "yes" if b else "no"  # noqa: E731
@@ -140,10 +159,13 @@ def markdown(rows: list[tuple[str, dict]], cfg: dict) -> str:
             out.append(f"| {name} | {m['name']} | {yes(m['today'][0])} / {yes(m['today'][1])} | "
                        f"{yes(m['scenario'][0])} / {yes(m['scenario'][1])} |")
     out += ["", "Central extra journeys a year by purpose:", "",
-            "| scenario | Dublin connections | commuting | school | other purposes |", "|---|---|---|---|---|"]
+            "| scenario | Dublin connections | commuting | school | students | hospital | other purposes | events |",
+            "|---|---|---|---|---|---|---|---|"]
     for name, a in rows:
         p = a["journeys_by_purpose"]["central"]
-        out.append(f"| {name} | {p['dublin']:,.0f} | {p['commuting']:,.0f} | {p['school']:,.0f} | {p['other']:,.0f} |")
+        out.append(f"| {name} | {p['dublin']:,.0f} | {p['commuting']:,.0f} | {p['school']:,.0f} | "
+                   f"{p.get('students', 0):,.0f} | {p.get('hospital', 0):,.0f} | {p['other']:,.0f} | "
+                   f"{p.get('events', 0):,.0f} |")
     out += ["", "How the figures are made:", "",
             f"- Cost: extra railcar km × {cfg['costs']['cars_per_train']} cars × "
             f"{cfg['costs']['operating_days_per_year']} days × cost per vehicle-km "
@@ -152,7 +174,10 @@ def markdown(rows: list[tuple[str, dict]], cfg: dict) -> str:
             "- Journeys: today's Ballina and Foxford boardings (NTA rail census 2023) scaled by the change in Dublin "
             "connections; plus each market in funder.yaml (commuters, pupils) for every leg a scenario newly "
             "serves; plus other purposes (shopping, leisure, Westport) as a multiple of the new commuting trips.",
-            "- Not counted: fares, journeys made better but not newly possible, and car or carbon savings. "
+            f"- Fare revenue: extra journeys × €{cfg['fares']['per_journey_eur']['low']} / "
+            f"€{cfg['fares']['per_journey_eur']['central']} / €{cfg['fares']['per_journey_eur']['high']} a journey "
+            "(central: the 2024 all-rail average). Net cost pairs low cost with high revenue and the reverse.",
+            "- Not counted: journeys made better but not newly possible, and car or carbon savings. "
             "A full appraisal under the Transport Appraisal Framework would add these.",
             ""]
     return "\n".join(out)

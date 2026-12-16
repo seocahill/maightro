@@ -24,3 +24,11 @@ def test_no_change_costs_nothing_and_adds_no_journeys(setup):
     # Foxford pupils can use the train to Ballina school today (arrive 09:07, home 15:05)
     pupils = next(m for m in a["markets"] if m["name"] == "Foxford to Ballina pupils")
     assert pupils["today"] == (True, True)
+
+
+def test_no_change_brings_no_fares(setup):
+    sc, net, trains = setup("status_quo")
+    ev = evaluate(net, sc, trains)
+    a = funder.appraise(net, CFG, ev, trains, ev, trains)
+    assert a["fare_revenue_eur_per_year"]["central"] == 0
+    assert a["net_cost_eur_per_year"]["central"] == 0
